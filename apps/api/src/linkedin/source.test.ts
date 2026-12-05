@@ -68,7 +68,7 @@ function detailsFrom(cardIds: (string | null)[]): void {
   detailsFromCards(cardIds.map((id) => ({ id, company: null })));
 }
 
-function detailsFromCards(cards: JobCardFacts[], paneCompanies: Record<string, string> = {}): void {
+function detailsFromCards(cards: (JobCardFacts & { paneCompany?: string })[]): void {
   mocks.openBrowser.mockResolvedValue({
     page: { goto: vi.fn(), screenshot: vi.fn() },
     close: vi.fn(),
@@ -80,7 +80,7 @@ function detailsFromCards(cards: JobCardFacts[], paneCompanies: Record<string, s
     Promise.resolve({
       source: 'linkedin',
       jobId: cards[index]?.id ?? 'from-url',
-      companyName: paneCompanies[cards[index]?.id ?? ''] ?? cards[index]?.company,
+      companyName: cards[index]?.paneCompany ?? cards[index]?.company,
       descriptionText: 'About the job',
     } as JobListing),
   );
@@ -142,16 +142,13 @@ describe('linkedin card processing', () => {
   });
 
   test('drops a blocked company the card did not name, without using up the limit', async () => {
-    detailsFromCards(
-      [
-        { id: '1', company: null },
-        { id: '2', company: null },
-        { id: '3', company: null },
-        { id: '4', company: null },
-        { id: '5', company: null },
-      ],
-      { '1': 'Mill', '2': 'Mill', '3': 'Acme', '4': 'Globex', '5': 'Initech' },
-    );
+    detailsFromCards([
+      { id: '1', company: null, paneCompany: 'Mill' },
+      { id: '2', company: null, paneCompany: 'Mill' },
+      { id: '3', company: null, paneCompany: 'Acme' },
+      { id: '4', company: null, paneCompany: 'Globex' },
+      { id: '5', company: null, paneCompany: 'Initech' },
+    ]);
 
     const { jobs, logs } = await run({ blocked: { has: (company) => company === 'Mill' } });
 

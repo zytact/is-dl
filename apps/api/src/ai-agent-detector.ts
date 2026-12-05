@@ -120,7 +120,16 @@ const TOOL_RULES: Rule[] = [
     tools: ['Continue'],
     categories: ['tool'],
     requiresDevContext: true,
-    guard: (text, match) => !startsSentence(text, match.index ?? 0),
+    guard: (text, match) => {
+      const index = match.index ?? 0;
+      return !startsClause(text, index) || standsAlone(text, index + match[0].length);
+    },
+  },
+  {
+    regex: /\bcontinue\.dev\b/gi,
+    confidence: 'high',
+    tools: ['Continue'],
+    categories: ['tool'],
   },
   {
     regex: /\bgithub[\s-]+copilot[\s-]+coding[\s-]+agent\b/gi,
@@ -367,8 +376,12 @@ function nearMatch(text: string, index: number, pattern: RegExp): boolean {
   return pattern.test(sliceAround(text, index, 140));
 }
 
-function startsSentence(text: string, index: number): boolean {
-  return /(?:^|[.!?\n•*-])\s*$/.test(text.slice(0, index));
+function startsClause(text: string, index: number): boolean {
+  return /(?:^|[.!?:;(\n•*-])\s*$/.test(text.slice(0, index));
+}
+
+function standsAlone(text: string, end: number): boolean {
+  return /^[^\S\n]*(?:[.,;)]|\n|$)/.test(text.slice(end));
 }
 
 function sliceAround(text: string, index: number, size: number): string {
