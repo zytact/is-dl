@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/zytact/is-dl/compare/v0.3.1...v0.3.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ai-agents:** count Continue only next to other coding tools or IDE text ([5bb6f3f](https://github.com/zytact/is-dl/commit/5bb6f3f22d9409137acf5d272520d82a877bc4d7))
+* **ai-agents:** match Continue in tool lists and continue.dev, not at clause starts ([407d5ff](https://github.com/zytact/is-dl/commit/407d5ff52e8903658e175fb01a937643d1cc409d))
+
 ## [0.3.1](https://github.com/zytact/is-dl/compare/v0.3.0...v0.3.1) (2026-11-16)
 
 
