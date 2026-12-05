@@ -76,7 +76,9 @@ describe('detectAiAgentSignals', () => {
     'Responsibilities: Continue to build our React and TypeScript APIs.',
     '(Continue improving our Python backend and code quality)',
     '- Continue owning the TypeScript build',
-    'Polish mouse cursor states in the React frontend.',
+    '1) Continue improving our Python backend services.',
+    'You will Continue to own the frontend.',
+    'Continue polishing mouse cursor states in the React frontend.',
   ])('ignores plain English Continue and mouse cursor mentions: %s', (requirementsText) => {
     expect(detectAiAgentSignals({ title: null, requirementsText, descriptionText: null })).toEqual(
       emptyAiAgentSignals(),
@@ -89,6 +91,9 @@ describe('detectAiAgentSignals', () => {
     'Tools we use:\n- Cursor\n- Continue\nfor coding with AI agents',
     'Continue.dev experience for IDE coding is a plus.',
     'Experience with continue.dev in VS Code.',
+    'Tools: Continue or Cline for coding.',
+    'AI coding assistants (e.g. Continue or Cody) in the IDE.',
+    'IDE assistants:\n- Continue (VS Code extension)\n- Copilot',
   ])('finds the Continue coding tool: %s', (requirementsText) => {
     expect(
       detectAiAgentSignals({ title: null, requirementsText, descriptionText: null }).tools,

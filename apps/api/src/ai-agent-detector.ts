@@ -34,6 +34,9 @@ interface Rule {
 const DEV_CONTEXT =
   /\b(code|coding|coder|software|developer|development|engineering|engineer|programming|repo|repository|pull request|pr\b|ide|editor|terminal|cli|debug|test|tests|typescript|javascript|python|go|java|react|frontend|backend|full[-\s]?stack)\b/i;
 
+const CODING_TOOL_CONTEXT =
+  /\b(?:(?<!mouse\s)cursor|cline|cody|copilot|aider|windsurf|tabnine|claude[\s-]+code|codex|opencode|roo[\s-]+code|ide|vs\s?code|jetbrains|coding\s+assistants?)\b/i;
+
 const REQUIRED_CONTEXT =
   /\b(required|requirement|requirements|must|need(?:ed)?|minimum|qualification|qualifications|proficiency|experience with|hands[-\s]?on)\b/i;
 
@@ -119,11 +122,7 @@ const TOOL_RULES: Rule[] = [
     confidence: 'high',
     tools: ['Continue'],
     categories: ['tool'],
-    requiresDevContext: true,
-    guard: (text, match) => {
-      const index = match.index ?? 0;
-      return !startsClause(text, index) || standsAlone(text, index + match[0].length);
-    },
+    guard: (text, match) => nearMatch(text, match.index ?? 0, CODING_TOOL_CONTEXT),
   },
   {
     regex: /\bcontinue\.dev\b/gi,
@@ -374,14 +373,6 @@ function selectSnippets(sources: SourceText[], hits: MatchHit[]) {
 
 function nearMatch(text: string, index: number, pattern: RegExp): boolean {
   return pattern.test(sliceAround(text, index, 140));
-}
-
-function startsClause(text: string, index: number): boolean {
-  return /(?:^|[.!?:;(\n•*-])\s*$/.test(text.slice(0, index));
-}
-
-function standsAlone(text: string, end: number): boolean {
-  return /^[^\S\n]*(?:[.,;)]|\n|$)/.test(text.slice(end));
 }
 
 function sliceAround(text: string, index: number, size: number): string {
