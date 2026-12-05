@@ -1,7 +1,6 @@
-export function parsePostedTime(postedText: string): string | null {
+export function parsePostedTime(postedText: string, now: Date = new Date()): string | null {
   if (!postedText) return null;
 
-  const now = new Date();
   const text = postedText.toLowerCase().trim();
 
   try {

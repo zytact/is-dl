@@ -1,4 +1,4 @@
-import { mkdtemp, stat } from 'node:fs/promises';
+import { mkdtemp, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
@@ -67,6 +67,7 @@ describe('notes edit', () => {
   test('leaves the file alone when the text comes back unchanged', async () => {
     const ctx = await base();
     const [before] = await readJobNotes(ctx.paths, REF);
+    await utimes(before!.file, 0, 0);
     const stamp = (await stat(before!.file)).mtimeMs;
 
     await notesCommand(ctx, ['edit', '4055', '--quiet', '--text', before!.body]);

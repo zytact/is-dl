@@ -19,14 +19,14 @@ func TestTabNavigation_NumberKeys(t *testing.T) {
 		key     string
 		wantTab Tab
 	}{
-		{"1", TabScrape},
 		{"2", TabLogs},
 		{"3", TabResults},
+		{"1", TabScrape},
 	} {
 		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tc.key)})
-		got := updated.(Model).tab
-		if got != tc.wantTab {
-			t.Errorf("key %q: got tab %d, want %d", tc.key, got, tc.wantTab)
+		m = updated.(Model)
+		if m.tab != tc.wantTab {
+			t.Errorf("key %q: got tab %d, want %d", tc.key, m.tab, tc.wantTab)
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
-import { detectAiAgentSignals } from './ai-agent-detector.ts';
+import { detectAiAgentSignals, emptyAiAgentSignals } from './ai-agent-detector.ts';
 
 describe('detectAiAgentSignals', () => {
   test('detects named coding-agent tools case-insensitively', () => {
@@ -71,21 +71,33 @@ describe('detectAiAgentSignals', () => {
     expect(codingSignals.categories).toContain('agentic_workflow');
   });
 
-  test('guards ambiguous Continue and mouse cursor mentions', () => {
-    const plainSignals = detectAiAgentSignals({
-      title: null,
-      requirementsText: 'Continue improving onboarding and mouse cursor states.',
-      descriptionText: null,
-    });
-    const toolSignals = detectAiAgentSignals({
-      title: null,
-      requirementsText: 'Use Continue in IDE coding workflows.',
-      descriptionText: null,
-    });
+  test.each([
+    'Continue improving the React frontend. Then continue writing code.',
+    'Responsibilities: Continue to build our React and TypeScript APIs.',
+    '(Continue improving our Python backend and code quality)',
+    '- Continue owning the TypeScript build',
+    '1) Continue improving our Python backend services.',
+    'You will Continue to own the frontend.',
+    'Continue polishing mouse cursor states in the React frontend.',
+  ])('ignores plain English Continue and mouse cursor mentions: %s', (requirementsText) => {
+    expect(detectAiAgentSignals({ title: null, requirementsText, descriptionText: null })).toEqual(
+      emptyAiAgentSignals(),
+    );
+  });
 
-    expect(plainSignals.tools).not.toContain('Cursor');
-    expect(toolSignals.detected).toBe(true);
-    expect(toolSignals.tools).toContain('Continue');
+  test.each([
+    'Use Continue in IDE coding workflows.',
+    'Experience with Cursor, Continue or Cline for coding.',
+    'Tools we use:\n- Cursor\n- Continue\nfor coding with AI agents',
+    'Continue.dev experience for IDE coding is a plus.',
+    'Experience with continue.dev in VS Code.',
+    'Tools: Continue or Cline for coding.',
+    'AI coding assistants (e.g. Continue or Cody) in the IDE.',
+    'IDE assistants:\n- Continue (VS Code extension)\n- Copilot',
+  ])('finds the Continue coding tool: %s', (requirementsText) => {
+    expect(
+      detectAiAgentSignals({ title: null, requirementsText, descriptionText: null }).tools,
+    ).toContain('Continue');
   });
 
   test('boosts confidence with requirement strength', () => {

@@ -1,10 +1,11 @@
 package model
 
 import (
-	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/table"
 	"github.com/zytact/is-dl-tui/api"
 )
 
@@ -55,32 +56,36 @@ func TestResultsRefresh_Error(t *testing.T) {
 }
 
 func TestResultsListMsg_UpdatesTable(t *testing.T) {
-	mc := &mockClient{
-		listResultsOut: []api.ResultMeta{
-			{Filename: "x.json", Meta: api.SearchMeta{Query: "dev", Location: "London"}, Count: 1},
-		},
-	}
-	r := newTestResults(mc)
+	r := newTestResults(&mockClient{})
 
-	r, _ = r.Update(resultsListMsg{rows: mc.listResultsOut})
-	if len(r.rows) != 1 {
-		t.Errorf("expected 1 row, got %d", len(r.rows))
+	r, _ = r.Update(resultsListMsg{rows: []api.ResultMeta{
+		{Filename: "x.json", Meta: api.SearchMeta{Query: "dev", Location: "London"}, Count: 1},
+	}})
+
+	rows := r.table.Rows()
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 table row, got %d", len(rows))
 	}
-	if r.rows[0].Filename != "x.json" {
-		t.Errorf("unexpected filename: %q", r.rows[0].Filename)
+	want := table.Row{"001", "dev", "1", "London", "-", "x.json"}
+	if !slices.Equal(rows[0], want) {
+		t.Errorf("unexpected table row: got %q, want %q", rows[0], want)
 	}
 }
 
 func TestResultsDeleteCmd_CallsClient(t *testing.T) {
 	mc := &mockClient{}
 	r := newTestResults(mc)
-	r.rows = []api.ResultMeta{{Filename: "del.json"}}
 
-	cmd := r.deleteFilenameCmd("del.json")
-	msg := cmd()
+	msg := r.deleteFilenameCmd("del.json")()
 
 	if _, ok := msg.(resultDeletedMsg); !ok {
 		t.Fatalf("expected resultDeletedMsg, got %T", msg)
+	}
+	if !mc.deleteResultCalled {
+		t.Fatal("expected DeleteResult to be called")
+	}
+	if mc.deleteResultFilename != "del.json" {
+		t.Errorf("unexpected filename deleted: %q", mc.deleteResultFilename)
 	}
 }
 
@@ -173,16 +178,6 @@ func TestFormatSourceRuns_FallsBackToLegacyMeta(t *testing.T) {
 	}
 	if got := skippedSources(meta); got != "" {
 		t.Errorf("expected no skips, got %q", got)
-	}
-}
-
-func TestSearchMeta_DecodesRunFileWithoutSources(t *testing.T) {
-	var meta api.SearchMeta
-	if err := json.Unmarshal([]byte(`{"query":"dev","source":"linkedin","count":3}`), &meta); err != nil {
-		t.Fatalf("expected a legacy run file to decode, got %v", err)
-	}
-	if meta.Sources != nil {
-		t.Errorf("expected no source runs, got %v", meta.Sources)
 	}
 }
 

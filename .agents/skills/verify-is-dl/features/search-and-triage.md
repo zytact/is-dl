@@ -17,6 +17,7 @@ Search LinkedIn, Unstop, Y Combinator, Wellfound, or any mix of them, normalize 
 - A company blocklist from the `blocked-companies` config key or `--blocked-companies`, which every source applies while it pages.
 - Partial source failure with per-source status in `meta.sources[]`.
 - JSON output, explicit output directories, and the default run store.
+- AI-agent signals: every job carries `aiAgentSignals` (detected, confidence, requirement strength, tools such as Cursor or Continue, and up to 3 snippets), and `meta.aiAgentSummary` counts them by confidence. The rules live in `apps/api/src/ai-agent-detector.ts`.
 
 ## How to get to it (user POV)
 
@@ -169,6 +170,8 @@ For Y Combinator, `meta.sources[]` has `ycombinator` with `status: "ok"` and a c
 For Wellfound, `meta.sources[]` has `wellfound` with `status: "ok"` and a count at most the limit. Every job has `source: "wellfound"`, a `jobUrl` under `https://wellfound.com/jobs/`, a `companyUrl` under `https://wellfound.com/company/`, a nonempty `descriptionText`, a `postedAtText` such as `5 days ago`, and a `jobType` such as `Full-time`. No `Experience:` line in `requirementsText` asks for more than 1 year. A listing whose `compensation` has a salary has `pay.kind: "paid"`, the full compensation as `pay.evidence`, and yearly figures in `pay.amount`, with lakhs expanded, so `₹9.6L – ₹12L` is INR 960000 to 1200000. `wellfound.stderr` has `Place: india` and `software-engineer page 1 of <n>: <n> listings.` `wellfound-paged.stderr` has page lines for pages 1 to 3 at most, `Kept <n> of <n> listings read.` and `Skipped <n> from blocked companies:` naming `$WF_BLOCK`, and no job in it has that company. `wellfound-bad-place.exit` is 2, and the error says `Wellfound has no page at .../role/l/software-engineer/bangalore-india, it redirects to https://wellfound.com/role/software-engineer`.
 
 For the blocklist, no job in `blocked.json` or `blocked-config.json` has the blocked `companyName`, and each stderr has `Skipped <n> from blocked companies: <names>.` naming it. The source count in `meta.sources[]` still reaches the limit when the corpus has enough other listings. `blocked-cleared.stderr` has no such line, and the company may be back in `blocked-cleared.json`. On LinkedIn, also count the `Processing job` lines in stderr: there is one per returned job, which shows that a blocked card was never opened.
+
+For AI-agent signals, `meta.aiAgentSummary.detectedCount` equals the number of jobs with `aiAgentSignals.detected: true`, and stderr has `AI agent signals: <n> detected (<n> high, <n> medium, <n> low)`. Live listings rarely name a coding agent, so a run with none detected is normal. To prove a rule change, run the detector over the saved jobs and a few hand-written requirement lines, once with the default branch's `ai-agent-detector.ts` and once with this tree's, and diff the two outputs. `node` runs the `.ts` file directly. Only the lines the change targets may differ.
 
 For multi-source behavior, prove each entry in `meta.sources[]`. Exit 0 alone is insufficient because partial failure is normal.
 

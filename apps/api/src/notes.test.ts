@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
@@ -205,6 +205,7 @@ describe('editing', () => {
   test('leaves the file alone when the edit says nothing new', async () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());
+    await utimes(written.file, 0, 0);
     const before = await stat(written.file);
 
     const { changed } = await updateNote(paths, UNSTOP_4055, written.noteId, {
@@ -243,17 +244,26 @@ describe('attachments', () => {
     const source = join(dir, 'take home.docx');
     await writeFile(source, 'x');
 
+    const revised = join(dir, 'revised.docx');
+    await writeFile(revised, 'y');
+
     const first = await attachFile(paths, UNSTOP_4055, source);
     const second = await attachFile(paths, UNSTOP_4055, source, '../../escape.docx');
+    const third = await attachFile(paths, UNSTOP_4055, revised, 'take home.docx');
     expect(first.name).toBe('take-home.docx');
     expect(second.name).toBe('escape.docx');
+    expect(third.name).toBe('take-home-2.docx');
+    expect(await readFile(first.file, 'utf-8')).toBe('x');
+    expect(await readFile(third.file, 'utf-8')).toBe('y');
     expect((await listAttachments(paths, UNSTOP_4055)).map((f) => f.name)).toEqual([
       'escape.docx',
+      'take-home-2.docx',
       'take-home.docx',
     ]);
 
     await removeAttachment(paths, UNSTOP_4055, 'escape.docx');
     expect((await listAttachments(paths, UNSTOP_4055)).map((f) => f.name)).toEqual([
+      'take-home-2.docx',
       'take-home.docx',
     ]);
   });
