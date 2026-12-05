@@ -54,6 +54,9 @@ describe('reading a run file written before per-source outcomes', () => {
 describe('the run index as a metadata cache', () => {
   test('carries the run meta, so listing history reads no run files', async () => {
     const paths = await runsIn(legacy);
+    await listRuns(paths);
+    await writeFile(join(paths.runsDir, 'legacy.json'), 'not json', 'utf-8');
+
     const [summary] = await listRuns(paths);
     expect(summary?.meta.query).toBe('developer');
     expect(summary?.meta.sources).toBeNull();

@@ -68,8 +68,7 @@ function detailsFrom(cardIds: (string | null)[]): void {
   detailsFromCards(cardIds.map((id) => ({ id, company: null })));
 }
 
-/** `paneCompany` is for a card whose company read differs from the detail pane's. */
-function detailsFromCards(cards: JobCardFacts[], paneCompany?: string): void {
+function detailsFromCards(cards: JobCardFacts[], paneCompanies: Record<string, string> = {}): void {
   mocks.openBrowser.mockResolvedValue({
     page: { goto: vi.fn(), screenshot: vi.fn() },
     close: vi.fn(),
@@ -81,7 +80,7 @@ function detailsFromCards(cards: JobCardFacts[], paneCompany?: string): void {
     Promise.resolve({
       source: 'linkedin',
       jobId: cards[index]?.id ?? 'from-url',
-      companyName: paneCompany ?? cards[index]?.company,
+      companyName: paneCompanies[cards[index]?.id ?? ''] ?? cards[index]?.company,
       descriptionText: 'About the job',
     } as JobListing),
   );
@@ -147,13 +146,16 @@ describe('linkedin card processing', () => {
       [
         { id: '1', company: null },
         { id: '2', company: null },
+        { id: '3', company: null },
+        { id: '4', company: null },
+        { id: '5', company: null },
       ],
-      'Mill',
+      { '1': 'Mill', '2': 'Mill', '3': 'Acme', '4': 'Globex', '5': 'Initech' },
     );
 
     const { jobs, logs } = await run({ blocked: { has: (company) => company === 'Mill' } });
 
-    expect(jobs).toEqual([]);
+    expect(jobs.map((job) => job.jobId)).toEqual(['3', '4']);
     expect(logs).toContain('Skipped 2 from blocked companies: Mill.');
   });
 

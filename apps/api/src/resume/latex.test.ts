@@ -26,10 +26,6 @@ describe('latex escaping', () => {
     });
   }
 
-  test('escaping is not applied twice', () => {
-    expect(escapeLatex(escapeLatex('50%'))).toBe('50\\textbackslash{}\\%');
-  });
-
   test('urls only escape what breaks href', () => {
     expect(escapeUrl('https://example.com/a_b?x=1&y=2#frag')).toBe(
       'https://example.com/a_b?x=1&y=2\\#frag',

@@ -16,6 +16,9 @@ type mockClient struct {
 	startScrapeCalled bool
 	startScrapeOpts   api.ScrapeOptions
 	abortScrapeCalled bool
+
+	deleteResultCalled   bool
+	deleteResultFilename string
 }
 
 func (m *mockClient) StartScrape(opts api.ScrapeOptions) error {
@@ -38,6 +41,8 @@ func (m *mockClient) GetResult(filename string) (*api.ResultFile, error) {
 }
 
 func (m *mockClient) DeleteResult(filename string) error {
+	m.deleteResultCalled = true
+	m.deleteResultFilename = filename
 	return m.deleteResultErr
 }
 

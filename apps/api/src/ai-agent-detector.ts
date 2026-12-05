@@ -115,12 +115,12 @@ const TOOL_RULES: Rule[] = [
     categories: ['tool'],
   },
   {
-    regex: /\b[Cc]ontinue\b/g,
+    regex: /\bContinue\b/g,
     confidence: 'high',
     tools: ['Continue'],
     categories: ['tool'],
-    guard: (text, match) =>
-      match[0] === 'Continue' || nearMatch(text, match.index ?? 0, DEV_CONTEXT),
+    requiresDevContext: true,
+    guard: (text, match) => !startsSentence(text, match.index ?? 0),
   },
   {
     regex: /\bgithub[\s-]+copilot[\s-]+coding[\s-]+agent\b/gi,
@@ -365,6 +365,10 @@ function selectSnippets(sources: SourceText[], hits: MatchHit[]) {
 
 function nearMatch(text: string, index: number, pattern: RegExp): boolean {
   return pattern.test(sliceAround(text, index, 140));
+}
+
+function startsSentence(text: string, index: number): boolean {
+  return /(?:^|[.!?\n•*-])\s*$/.test(text.slice(0, index));
 }
 
 function sliceAround(text: string, index: number, size: number): string {

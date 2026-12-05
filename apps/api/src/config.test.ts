@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vite-plus/test';
 import {
+  DEFAULT_SEARCH,
   type LoadedConfig,
   loadConfig,
   parseConfigLayer,
@@ -129,11 +130,14 @@ describe('config precedence', () => {
   });
 
   test('--no-config ignores every file', async () => {
-    await writeUser('limit = 50\n');
-    const config = await loadConfig({ cwd: root, userConfigFile, noConfig: true });
+    await writeUser('location = "Mars"\n');
+    await writeProject('limit = 7\n');
+    const config = await loadConfig({ cwd: projectDir, userConfigFile, noConfig: true });
+    const settings = resolveSearch({ config, env: {}, flags: {} });
 
     expect(config.file).toBe(null);
-    expect(resolveSearch({ config, env: {}, flags: { keywords: 'x' } }).limit).toBe(50);
+    expect(settings.limit).toBe(DEFAULT_SEARCH.limit);
+    expect(settings.location).toBe(DEFAULT_SEARCH.location);
   });
 
   test('an explicit path wins and must exist', async () => {

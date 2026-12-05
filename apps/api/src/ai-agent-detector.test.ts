@@ -74,7 +74,8 @@ describe('detectAiAgentSignals', () => {
   test('guards ambiguous Continue and mouse cursor mentions', () => {
     const plainSignals = detectAiAgentSignals({
       title: null,
-      requirementsText: 'Continue improving onboarding and mouse cursor states.',
+      requirementsText:
+        'Continue improving the React frontend. Then continue writing code and polish mouse cursor states.',
       descriptionText: null,
     });
     const toolSignals = detectAiAgentSignals({
@@ -83,7 +84,7 @@ describe('detectAiAgentSignals', () => {
       descriptionText: null,
     });
 
-    expect(plainSignals.tools).not.toContain('Cursor');
+    expect(plainSignals.detected).toBe(false);
     expect(toolSignals.detected).toBe(true);
     expect(toolSignals.tools).toContain('Continue');
   });
