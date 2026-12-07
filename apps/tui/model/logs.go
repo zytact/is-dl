@@ -56,6 +56,9 @@ func (l *LogsModel) ApplyEvents(events []api.SSEEvent) {
 
 	for _, evt := range events {
 		switch evt.Type {
+		case api.EventConnected:
+			l.lines = l.lines[:0]
+			logged = true
 		case "status":
 			l.statusScraping = evt.IsScraping
 		case "log":

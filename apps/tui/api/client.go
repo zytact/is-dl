@@ -47,6 +47,8 @@ type ScrapeOptions struct {
 	WellfoundMaxExperience *int `json:"wellfoundMaxExperience,omitempty"`
 }
 
+const EventConnected = "connected"
+
 type SSEEvent struct {
 	Type       string `json:"type"`
 	IsScraping bool   `json:"isScraping"`
@@ -162,12 +164,13 @@ func (c *Client) StreamLogs(ctx context.Context, out chan<- SSEEvent) error {
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("logs stream failed: %s", string(body))
 	}
 
+	out <- SSEEvent{Type: EventConnected}
 	scanner := bufio.NewScanner(resp.Body)
 	for scanner.Scan() {
 		line := scanner.Text()

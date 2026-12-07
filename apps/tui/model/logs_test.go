@@ -43,3 +43,15 @@ func TestLogsAppliesAWholeBatch(t *testing.T) {
 		t.Fatal("status event in the batch was not applied")
 	}
 }
+
+func TestLogsReplaceTheConsoleWhenTheStreamReconnects(t *testing.T) {
+	logs := NewLogs()
+	logs.SetSize(80, 24)
+
+	logs.ApplyEvents([]api.SSEEvent{{Type: api.EventConnected}, {Type: "log", Message: "first"}})
+	logs.ApplyEvents([]api.SSEEvent{{Type: api.EventConnected}, {Type: "log", Message: "first"}})
+
+	if len(logs.lines) != 1 || logs.lines[0] != "first" {
+		t.Fatalf("lines after a reconnect are %q, want [first]", logs.lines)
+	}
+}
