@@ -47,7 +47,11 @@ type ScrapeOptions struct {
 	WellfoundMaxExperience *int `json:"wellfoundMaxExperience,omitempty"`
 }
 
-const EventConnected = "connected"
+const (
+	EventConnected = "connected"
+	EventStatus    = "status"
+	EventLog       = "log"
+)
 
 type SSEEvent struct {
 	Type       string `json:"type"`

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vite-plus/test';
 import {
+  coerceConfigValue,
   DEFAULT_SEARCH,
   type LoadedConfig,
   loadConfig,
@@ -181,6 +182,16 @@ describe('config validation', () => {
     expect(() => resolveSearch({ config: empty, env: {}, flags: { limit: 1.5 } })).toThrow(
       '--limit must be a positive whole number, got "1.5".',
     );
+  });
+
+  test('a number is written in decimal, not in any form Number() reads', () => {
+    for (const raw of ['0x10', '1e3', ' 5', '']) {
+      expect(() => coerceConfigValue(['limit'], raw)).toThrow(`"limit" must be a number`);
+    }
+    expect(() => resolveSearch({ config: empty, env: { IS_DL_LIMIT: '0x10' }, flags: {} })).toThrow(
+      'IS_DL_LIMIT must be a number, got "0x10".',
+    );
+    expect(coerceConfigValue(['wellfound-max-experience'], '-1.5')).toBe(-1.5);
   });
 
   test('a serve port has to be one a socket can bind', () => {

@@ -33,6 +33,6 @@ test('an error that mentions aborting is not a user abort', async () => {
 test('runs list rejects a --limit that is not a count', async () => {
   const result = await isDl('runs', 'list', '--limit', 'abc');
 
-  expect(result.stderr).toBe('error: --limit must be a positive whole number, got "abc".\n');
+  expect(result.stderr).toBe('error: --limit must be a number, got "abc".\n');
   expect(result.status).toBe(ExitCode.USAGE);
 });

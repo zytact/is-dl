@@ -7,7 +7,7 @@ import { migrateLegacySession } from '../linkedin/browser.ts';
 import { newRunId, saveRun, writeRunTo } from '../runs.ts';
 import { search } from '../search.ts';
 import type { JobSource } from '../types.ts';
-import { GLOBAL_OPTIONS, usage } from './shared.ts';
+import { GLOBAL_OPTIONS, readNumberFlag, usage } from './shared.ts';
 
 const SEARCH_OPTIONS = {
   keywords: { type: 'string', short: 'k' },
@@ -54,13 +54,6 @@ function csv(value: string | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
-function num(value: string | undefined, flag: string): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new CliError('USAGE', `${flag} must be a number.`);
-  return parsed;
-}
-
 export async function searchCommand(base: CliBase, argv: string[]): Promise<void> {
   const { values } = usage(() =>
     parseArgs({ args: argv, options: { ...GLOBAL_OPTIONS, ...SEARCH_OPTIONS } }),
@@ -70,7 +63,7 @@ export async function searchCommand(base: CliBase, argv: string[]): Promise<void
   const flags: SearchLayer = {
     keywords: values.keywords,
     location: values.location,
-    limit: num(values.limit, '--limit'),
+    limit: readNumberFlag(values.limit, '--limit'),
     experienceLevel: csv(values['experience-level']),
     jobType: csv(values['job-type']),
     postedWithin: values['posted-within'],
@@ -80,12 +73,12 @@ export async function searchCommand(base: CliBase, argv: string[]): Promise<void
     cdp: values.cdp,
     outDir: values.out,
     debug: toggle(values.debug, values['no-debug']),
-    timeout: num(values.timeout, '--timeout'),
+    timeout: readNumberFlag(values.timeout, '--timeout'),
     sources: csv(values.source) as JobSource[] | undefined,
     unstopOpportunity: values['unstop-opportunity'] as SearchLayer['unstopOpportunity'],
     unstopRoles: csv(values['unstop-roles']),
     ycombinatorRoles: csv(values['ycombinator-roles']),
-    ycombinatorMaxExperience: num(
+    ycombinatorMaxExperience: readNumberFlag(
       values['ycombinator-max-experience'],
       '--ycombinator-max-experience',
     ),
@@ -94,7 +87,10 @@ export async function searchCommand(base: CliBase, argv: string[]): Promise<void
       values['no-ycombinator-skip-us-only'],
     ),
     wellfoundRoles: csv(values['wellfound-roles']),
-    wellfoundMaxExperience: num(values['wellfound-max-experience'], '--wellfound-max-experience'),
+    wellfoundMaxExperience: readNumberFlag(
+      values['wellfound-max-experience'],
+      '--wellfound-max-experience',
+    ),
   };
 
   const profile = values.profile ?? ctx.env.IS_DL_PROFILE;

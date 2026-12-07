@@ -326,11 +326,22 @@ function envBool(env: NodeJS.ProcessEnv, key: string): boolean | undefined {
   throw new CliError('CONFIG', `IS_DL_${key} must be a boolean, got "${value}".`);
 }
 
+export function parseDecimal(raw: string): number | undefined {
+  return /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : undefined;
+}
+
+export function requireCount(value: number, flag: string): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new CliError('USAGE', `${flag} must be a positive whole number, got "${value}".`);
+  }
+  return value;
+}
+
 function envNumber(env: NodeJS.ProcessEnv, key: string): number | undefined {
   const value = envString(env, key);
   if (value === undefined) return undefined;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
+  const parsed = parseDecimal(value);
+  if (parsed === undefined) {
     throw new CliError('CONFIG', `IS_DL_${key} must be a number, got "${value}".`);
   }
   return parsed;
@@ -447,9 +458,7 @@ export function resolveSearch(input: ResolveSearchInput): SearchSettings {
   if (merged.outDir && merged.outDir !== '-') {
     merged.outDir = expandHome(merged.outDir, input.home);
   }
-  if (!Number.isInteger(merged.limit) || merged.limit <= 0) {
-    throw new CliError('USAGE', `--limit must be a positive whole number, got "${merged.limit}".`);
-  }
+  requireCount(merged.limit, '--limit');
   if (!Number.isFinite(merged.timeout) || merged.timeout <= 0) {
     throw new CliError('USAGE', `--timeout must be a positive number, got "${merged.timeout}".`);
   }
@@ -529,8 +538,8 @@ export function coerceConfigValue(keyPath: string[], raw: string): ConfigValue {
   const type = fieldTypeFor(keyPath);
   switch (type) {
     case 'number': {
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed)) {
+      const parsed = parseDecimal(raw);
+      if (parsed === undefined) {
         throw new CliError('CONFIG', `"${keyPath.join('.')}" must be a number, got "${raw}".`);
       }
       return parsed;

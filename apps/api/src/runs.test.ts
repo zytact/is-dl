@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -183,13 +182,12 @@ describe('the seen ledger and the run store', () => {
 });
 
 describe('removing a run', () => {
-  test('the run index is not a run, so removing "index" removes nothing', async () => {
+  test('the run index is not a run, whatever its case', async () => {
     const paths = await emptyStore();
     await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
 
-    await expect(removeRun(paths, 'index')).rejects.toThrow('Run not found: index');
-
-    expect(existsSync(paths.runsIndex)).toBe(true);
-    expect((await listRuns(paths)).map((run) => run.runId)).toEqual(['run-1']);
+    for (const runId of ['index', 'Index', 'INDEX']) {
+      await expect(removeRun(paths, runId)).rejects.toThrow(`Run not found: ${runId}`);
+    }
   });
 });

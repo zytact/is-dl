@@ -59,9 +59,9 @@ func (l *LogsModel) ApplyEvents(events []api.SSEEvent) {
 		case api.EventConnected:
 			l.lines = l.lines[:0]
 			logged = true
-		case "status":
+		case api.EventStatus:
 			l.statusScraping = evt.IsScraping
-		case "log":
+		case api.EventLog:
 			l.lines = append(l.lines, evt.Message)
 			logged = true
 		}

@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { buildCtx, type CliBase } from '../cli-context.ts';
 import { resolveServe } from '../config.ts';
 import { startServer } from '../server.ts';
-import { GLOBAL_OPTIONS, usage } from './shared.ts';
+import { GLOBAL_OPTIONS, readNumberFlag, usage } from './shared.ts';
 
 const SERVE_OPTIONS = {
   port: { type: 'string' },
@@ -16,7 +16,7 @@ export async function serveCommand(base: CliBase, argv: string[]): Promise<void>
   const ctx = await buildCtx(base, values);
 
   const settings = resolveServe(ctx.config, ctx.env, {
-    port: values.port === undefined ? undefined : Number(values.port),
+    port: readNumberFlag(values.port, '--port'),
     host: values.host,
   });
   const server = await startServer({

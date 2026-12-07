@@ -80,8 +80,7 @@ test('closing releases the port with a log stream still open', async () => {
   await second.close();
 });
 
-/** A POST whose headers arrive now and whose body arrives when `send` is called. */
-function slowPost(url: string, body: string) {
+function postWithDeferredBody(url: string, body: string) {
   const req = request(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
@@ -109,7 +108,7 @@ test('two scrape requests that overlap cannot both start a scrape', async () => 
   });
   const body = JSON.stringify({ keywords: 'developer', sources: 'unstop' });
 
-  const first = slowPost(`${server.address}/api/scrape`, body);
+  const first = postWithDeferredBody(`${server.address}/api/scrape`, body);
   await new Promise((resolve) => setTimeout(resolve, 100));
   const second = await fetch(`${server.address}/api/scrape`, { method: 'POST', body });
   first.send();

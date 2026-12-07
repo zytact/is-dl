@@ -115,7 +115,7 @@ export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
   if (!existsSync(paths.runsDir)) return [];
 
   const files = (await readdir(paths.runsDir))
-    .filter((f) => f.endsWith('.json') && f !== basename(paths.runsIndex))
+    .filter((f) => f.endsWith('.json') && !isIndexFile(paths, f))
     .sort()
     .reverse();
 
@@ -188,10 +188,14 @@ export async function resolveRunId(paths: AppPaths, ref: string): Promise<string
   return latest.runId;
 }
 
+function isIndexFile(paths: AppPaths, name: string): boolean {
+  return name.toLowerCase() === basename(paths.runsIndex).toLowerCase();
+}
+
 function runFile(paths: AppPaths, runId: string): string {
-  const filePath = join(paths.runsDir, `${runId}.json`);
-  if (filePath === paths.runsIndex) throw new CliError('ERROR', `Run not found: ${runId}`);
-  return filePath;
+  const name = `${runId}.json`;
+  if (isIndexFile(paths, name)) throw new CliError('ERROR', `Run not found: ${runId}`);
+  return join(paths.runsDir, name);
 }
 
 export async function readRun(paths: AppPaths, runId: string): Promise<PersistedRun> {
