@@ -23,6 +23,14 @@ export function usage<T>(parse: () => T): T {
   }
 }
 
+export function readCount(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) === 0) {
+    throw new CliError('USAGE', `${flag} must be a positive whole number, got "${value}".`);
+  }
+  return Number(value);
+}
+
 export function readSourceFlag(value: string | undefined): JobSource | undefined {
   if (value === undefined) return undefined;
   if (!isJobSource(value)) {

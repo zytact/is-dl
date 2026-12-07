@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { buildCtx, type CliBase } from '../cli-context.ts';
 import { CliError } from '../errors.ts';
 import { listRuns, readRun, removeRun, resolveRunId } from '../runs.ts';
-import { GLOBAL_OPTIONS, usage } from './shared.ts';
+import { GLOBAL_OPTIONS, readCount, usage } from './shared.ts';
 
 const RUNS_OPTIONS = {
   limit: { type: 'string' },
@@ -19,6 +19,7 @@ export async function runsCommand(base: CliBase, argv: string[]): Promise<void> 
   );
   const ctx = await buildCtx(base, values);
   const [sub, ref] = positionals;
+  const limit = readCount(values.limit, '--limit');
 
   switch (sub) {
     case undefined:
@@ -31,7 +32,7 @@ export async function runsCommand(base: CliBase, argv: string[]): Promise<void> 
         }
         runs = runs.filter((run) => new Date(run.scrapedAt) >= since);
       }
-      if (values.limit) runs = runs.slice(0, Number(values.limit));
+      if (limit) runs = runs.slice(0, limit);
 
       const human = runs.length
         ? runs.map((r) => `${r.runId}  ${String(r.count).padStart(4)}  ${r.query}`).join('\n')

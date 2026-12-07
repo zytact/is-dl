@@ -270,6 +270,8 @@ function wantsJson(argv: string[]): boolean {
   return argv.includes('--json');
 }
 
+const controller = new AbortController();
+
 async function main(argv: string[]): Promise<number> {
   if (argv.includes('--version') || argv.includes('-V')) {
     process.stdout.write(`${version}\n`);
@@ -292,7 +294,6 @@ async function main(argv: string[]): Promise<number> {
 
   const run = await load();
 
-  const controller = new AbortController();
   const onSignal = () => controller.abort();
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -351,8 +352,7 @@ const notice = wantsUpdateNotice(argv)
 try {
   process.exitCode = await main(argv);
 } catch (error) {
-  const aborted = error instanceof Error && /aborted/i.test(error.message);
-  process.exitCode = aborted
+  process.exitCode = controller.signal.aborted
     ? report(new CliError('ABORTED', 'Aborted.'), wantsJson(argv))
     : report(error, wantsJson(argv));
 }
