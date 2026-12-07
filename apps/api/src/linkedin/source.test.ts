@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { CliError } from '../errors.ts';
+import { array, boolean, constantFrom, forAll, integer, record, type Sample } from '../property.ts';
 import type { JobListing, LinkedInOptions, SearchQuery } from '../types.ts';
 import type { JobCardFacts } from './search.ts';
 import { linkedinSource } from './source.ts';
@@ -217,5 +218,125 @@ describe('linkedin card processing', () => {
 
     await expect(run()).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
     expect(mocks.clickJobCard).toHaveBeenCalledTimes(1);
+  });
+});
+
+const plannedCard = record({
+  readable: boolean,
+  known: boolean,
+  blockedOnCard: constantFrom(false, false, false, true),
+  blockedInPane: constantFrom(false, false, false, true),
+  outcome: constantFrom('opens', 'opens', 'click fails', 'pane fails'),
+  described: constantFrom(true, true, true, false),
+});
+
+type PlannedCard = Sample<typeof plannedCard> & { key: string };
+
+const searchPlan = record({
+  pages: array(array(plannedCard, { maxLength: 7 }), { minLength: 1, maxLength: 4 }),
+  limit: integer(1, 8),
+});
+
+function keyed(pages: Sample<typeof plannedCard>[][]): PlannedCard[][] {
+  return pages.map((cards, page) => cards.map((card, i) => ({ ...card, key: `${page}-${i}` })));
+}
+
+function jobIdOf(card: PlannedCard): string {
+  return card.readable ? card.key : `pane-${card.key}`;
+}
+
+function expectedRun(pages: PlannedCard[][], limit: number) {
+  const kept: PlannedCard[] = [];
+  const opened: PlannedCard[] = [];
+  let failures = 0;
+  for (const cards of pages) {
+    if (!cards.length) break;
+    for (const card of cards) {
+      if (kept.length >= limit || failures >= 5) break;
+      if ((card.readable && card.known) || card.blockedOnCard) continue;
+      opened.push(card);
+      if (card.outcome !== 'opens') {
+        failures++;
+        continue;
+      }
+      failures = 0;
+      if (!card.blockedInPane) kept.push(card);
+    }
+    if (kept.length >= limit || failures >= 5) break;
+  }
+  return { kept, opened, fails: kept.length > 0 && kept.every((card) => !card.described) };
+}
+
+async function scrapePlan(pages: PlannedCard[][], limit: number) {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+  let current = 0;
+  const opened: PlannedCard[] = [];
+  const cardAt = (index: number) => pages[current]![index]!;
+  mocks.openBrowser.mockResolvedValue({
+    page: { goto: vi.fn(), screenshot: vi.fn() },
+    close: vi.fn(),
+  });
+  mocks.getJobCards.mockImplementation(async () =>
+    pages[current]!.map((card) => ({
+      id: card.readable ? card.key : null,
+      company: card.blockedOnCard ? 'Mill' : null,
+    })),
+  );
+  mocks.goToNextPage.mockImplementation(async () => {
+    if (current + 1 >= pages.length) return false;
+    current++;
+    return true;
+  });
+  mocks.clickJobCard.mockImplementation(async (_page: unknown, index: number) => {
+    opened.push(cardAt(index));
+    if (cardAt(index).outcome === 'click fails') throw new Error('detached');
+  });
+  mocks.extractJobDetailsFromView.mockImplementation(async (_page: unknown, index: number) => {
+    const card = cardAt(index);
+    if (card.outcome === 'pane fails') throw new Error('did not load');
+    return {
+      source: 'linkedin',
+      jobId: jobIdOf(card),
+      companyName: card.blockedInPane ? 'Mill' : 'Acme',
+      descriptionText: card.described ? 'About the job' : null,
+    } as JobListing;
+  });
+  const known = new Set(pages.flat().flatMap((card) => (card.known ? [card.key] : [])));
+
+  vi.useFakeTimers();
+  const settled = linkedinSource(options)
+    .run(
+      {
+        ...query,
+        limit,
+        known: { has: (_source, jobId) => jobId !== null && known.has(jobId) },
+        blocked: { has: (company) => company === 'Mill' },
+      },
+      { onLog: () => {} },
+    )
+    .then(
+      (jobs) => ({ ok: true as const, jobs }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+  await vi.advanceTimersByTimeAsync(300_000);
+  vi.useRealTimers();
+  return { result: await settled, opened };
+}
+
+describe('linkedin card processing properties', () => {
+  test('a run keeps the first openable cards up to the limit and gives up after five failures in a row', async () => {
+    await forAll(searchPlan, async (plan) => {
+      const pages = keyed(plan.pages);
+      const expected = expectedRun(pages, plan.limit);
+      const { result, opened } = await scrapePlan(pages, plan.limit);
+
+      expect(opened.map((card) => card.key)).toEqual(expected.opened.map((card) => card.key));
+      if (expected.fails) {
+        expect(result.ok).toBe(false);
+        return;
+      }
+      if (!result.ok) throw result.error;
+      expect(result.jobs.map((job) => job.jobId)).toEqual(expected.kept.map(jobIdOf));
+    });
   });
 });

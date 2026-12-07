@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
+import { array, boolean, forAll, integer, record } from '../property.ts';
 import type { JobListing, SearchQuery } from '../types.ts';
 import type { UnstopItem, UnstopPage } from './api.ts';
 import { unstopSource } from './source.ts';
@@ -157,5 +158,59 @@ describe('unstop paging', () => {
     expect(fetchPage).toHaveBeenCalledTimes(1);
     expect(jobs).toHaveLength(50);
     expect(logs.some((line) => line.startsWith('WARNING:'))).toBe(false);
+  });
+});
+
+const plannedRow = record({ id: integer(1, 12), matches: boolean, blocked: boolean });
+
+const pagingPlan = record({
+  pages: array(array(plannedRow, { maxLength: 6 }), { minLength: 1, maxLength: 4 }),
+  known: array(integer(1, 12), { maxLength: 4 }),
+  limit: integer(1, 8),
+});
+
+describe('unstop paging properties', () => {
+  test('pages until enough new matching rows are kept, and not one page further', async () => {
+    await forAll(pagingPlan, async ({ pages, known, limit }) => {
+      fetchPage.mockReset();
+      fetchPage.mockImplementation((_options: unknown, requested: number) =>
+        Promise.resolve(
+          page(
+            pages[requested - 1]!.map(({ id, matches, blocked }) => {
+              const row = matches
+                ? item(id, 'Frontend Engineer', '<p>TypeScript.</p>')
+                : item(id, 'Sales Executive', '<p>Cold calling.</p>');
+              return blocked ? { ...row, organisation: { name: 'Mill' } } : row;
+            }),
+            requested,
+            pages.length,
+          ),
+        ),
+      );
+
+      const kept: number[] = [];
+      const fetched = new Set<number>();
+      let pagesRead = 0;
+      for (const rows of pages) {
+        pagesRead++;
+        for (const row of rows) {
+          if (kept.length >= limit) break;
+          if (fetched.has(row.id)) continue;
+          fetched.add(row.id);
+          if (!known.includes(row.id) && !row.blocked && row.matches) kept.push(row.id);
+        }
+        if (kept.length >= limit) break;
+      }
+
+      const { jobs } = await run({
+        limit,
+        known: { has: (_source, jobId) => known.includes(Number(jobId)) },
+        blocked: { has: (company) => company === 'Mill' },
+      });
+      vi.useRealTimers();
+
+      expect(jobs.map((job) => Number(job.jobId))).toEqual(kept);
+      expect(fetchPage).toHaveBeenCalledTimes(pagesRead);
+    });
   });
 });
