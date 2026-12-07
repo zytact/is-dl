@@ -9,6 +9,7 @@ import {
   parseConfigLayer,
   resolveResumeDir,
   resolveSearch,
+  resolveServe,
 } from './config.ts';
 import { CliError } from './errors.ts';
 
@@ -174,6 +175,21 @@ describe('config validation', () => {
     expect(() => resolveSearch({ config: empty, env: {}, flags: { timeout: 0 } })).toThrow(
       '--timeout must be a positive number, got "0".',
     );
+  });
+
+  test('a limit has to be a whole number, since it caps how many jobs a source returns', () => {
+    expect(() => resolveSearch({ config: empty, env: {}, flags: { limit: 1.5 } })).toThrow(
+      '--limit must be a positive whole number, got "1.5".',
+    );
+  });
+
+  test('a serve port has to be one a socket can bind', () => {
+    for (const port of [0, 1.5, 70000, Number.NaN]) {
+      expect(() => resolveServe(empty, {}, { port })).toThrow(
+        `--port must be a whole number from 1 to 65535, got "${port}".`,
+      );
+    }
+    expect(resolveServe(empty, { IS_DL_SERVE_PORT: '8080' }, {}).port).toBe(8080);
   });
 
   test('an unknown profile name is a config error', async () => {
