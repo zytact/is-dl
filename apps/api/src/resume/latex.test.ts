@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { CliError } from '../errors.ts';
-import { constantFrom, forAll, map, oneOf, record, string } from '../property.ts';
+import { array, constantFrom, forAll, integer, map, oneOf, record, string } from '../property.ts';
 import { parseInline } from './inline.ts';
 import { escapeLatex, escapeUrl, renderInline, renderSection } from './latex.ts';
 import { parseResume, parseVariants, resolveVariant } from './schema.ts';
@@ -257,6 +257,25 @@ describe('latex escaping properties', () => {
         return;
       }
       expect(unbalanced(renderInline(nodes))).toBeNull();
+    });
+  });
+});
+
+describe('variant name properties', () => {
+  test('variant names parse exactly when no two share a build folder in any case', async () => {
+    const name = map(
+      record({ base: constantFrom('lean', 'full', 'ml'), mask: integer(0, 15) }),
+      ({ base, mask }) =>
+        Array.from(base, (char, i) => ((mask >> i) & 1 ? char.toUpperCase() : char)).join(''),
+    );
+    await forAll(array(name, { minLength: 1, maxLength: 4 }), (names) => {
+      const yaml = `variants:\n${names.map((name) => `  "${name}":\n    headline: "x"\n`).join('')}`;
+      const folders = new Set(names.map((name) => name.toLowerCase()));
+      if (folders.size === names.length) {
+        expect(Object.keys(parseVariants(yaml, 'test'))).toEqual(names);
+      } else {
+        expect(() => parseVariants(yaml, 'test')).toThrow(CliError);
+      }
     });
   });
 });

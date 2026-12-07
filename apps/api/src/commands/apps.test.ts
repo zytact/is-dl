@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { emptyAiAgentSignals } from '../ai-agent-detector.ts';
-import { readApplications } from '../applications.ts';
+import { appendApplication, readApplications } from '../applications.ts';
 import type { CliBase } from '../cli-context.ts';
 import { listingFile, readListing } from '../listing.ts';
 import { resolvePaths } from '../paths.ts';
 import { emptyPay } from '../pay.ts';
+import { CliError } from '../errors.ts';
+import { array, constantFrom, forAll, optional, record } from '../property.ts';
 import { writeRunTo } from '../runs.ts';
 import type { JobListing, ScraperOutput } from '../types.ts';
 import { appsCommand } from './apps.ts';
@@ -141,5 +143,46 @@ describe('apps add', () => {
     await expect(
       appsCommand(ctx, ['add', '4055', '--listing', 'job.json', '--from-run', 'latest']),
     ).rejects.toMatchObject({ code: 'USAGE' });
+  });
+});
+
+describe('apps show properties', () => {
+  test('show answers for one board, and refuses a job id two boards have logged', async () => {
+    const board = constantFrom('linkedin', 'unstop');
+    const plan = record({
+      logged: array(optional(board), { minLength: 1, maxLength: 4 }),
+      asked: optional(board),
+    });
+    await forAll(
+      plan,
+      async ({ logged, asked }) => {
+        const ctx = await base();
+        for (const [day, jobSource] of logged.entries()) {
+          await appendApplication(ctx.paths.applicationsLog, {
+            jobId: '4055',
+            ...(jobSource ? { jobSource } : {}),
+            company: 'Acme',
+            title: 'Backend Intern',
+            url: null,
+            variant: null,
+            appliedAt: '2026-08-01T00:00:00.000Z',
+            recordedAt: `2026-08-0${day + 1}T00:00:00.000Z`,
+            source: 'manual',
+            status: 'applied',
+          });
+        }
+        const boards = new Set(logged.map((jobSource) => jobSource ?? 'linkedin'));
+        const shown = stdoutOf(() =>
+          appsCommand(ctx, ['show', '4055', '--json', ...(asked ? ['--source', asked] : [])]),
+        );
+        if (asked ? boards.has(asked) : boards.size === 1) {
+          await expect(shown).resolves.toContain('4055');
+        } else {
+          await expect(shown).rejects.toBeInstanceOf(CliError);
+        }
+        vi.restoreAllMocks();
+      },
+      { runs: 40 },
+    );
   });
 });
