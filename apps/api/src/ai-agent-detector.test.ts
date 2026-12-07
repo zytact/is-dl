@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { detectAiAgentSignals, emptyAiAgentSignals } from './ai-agent-detector.ts';
+import { array, boolean, constantFrom, forAll, integer, map, record } from './property.ts';
 
 describe('detectAiAgentSignals', () => {
   test('detects named coding-agent tools case-insensitively', () => {
@@ -109,5 +110,78 @@ describe('detectAiAgentSignals', () => {
 
     expect(signals.requirementStrength).toBe('required');
     expect(signals.confidence).toBe('high');
+  });
+});
+
+const plainWord = constantFrom(
+  'We',
+  'continue',
+  'Continue',
+  'to',
+  'build',
+  'software',
+  'code',
+  'engineers',
+  'must',
+  'team',
+  'mouse cursor',
+  'tests',
+  'React',
+  'developer',
+  'editor',
+  'terminal',
+  'Python',
+  'ideas',
+);
+
+const prose = map(
+  array(
+    record({
+      word: plainWord,
+      separator: constantFrom(' ', '. ', ': ', ', ', '\n- ', ' (', ') ', '; '),
+    }),
+    {
+      maxLength: 16,
+    },
+  ),
+  (parts) => parts.map(({ word, separator }) => `${word}${separator}`).join(''),
+);
+
+function toolsIn(text: string): string[] {
+  return detectAiAgentSignals({ title: null, requirementsText: text, descriptionText: null }).tools;
+}
+
+describe('Continue properties', () => {
+  test('the word continue is never the tool without a coding tool beside it', async () => {
+    await forAll(
+      prose,
+      (text) => {
+        expect(toolsIn(text)).not.toContain('Continue');
+      },
+      { runs: 500 },
+    );
+  });
+
+  test('Continue beside a coding tool, or continue.dev anywhere, is the tool', async () => {
+    const mention = record({
+      text: prose,
+      tool: constantFrom(
+        'Cursor',
+        'Copilot',
+        'VS Code',
+        'JetBrains',
+        'Cline',
+        'Aider',
+        'IDE',
+        'coding assistants',
+      ),
+      at: integer(0, 400),
+      site: boolean,
+    });
+    await forAll(mention, ({ text, tool, at, site }) => {
+      const cut = at % (text.length + 1);
+      const named = site ? 'continue.dev' : `${tool}, Continue`;
+      expect(toolsIn(`${text.slice(0, cut)} ${named} ${text.slice(cut)}`)).toContain('Continue');
+    });
   });
 });
