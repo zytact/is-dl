@@ -35,16 +35,36 @@ $T stop
 
 For a TUI-originated Unstop search, start on SCRAPE, send the keywords, use Down through the fields to Sources, toggle LinkedIn off with Space, move Down twice to `ycombinator` and once more to `wellfound`, toggling each off, continue with Down to `[ START SCAN ]`, and press Enter. For a Y Combinator search, toggle `linkedin` and `unstop` off instead, and set Limit to 4 first: focus it, send `BSpace` twice, then send `4`. For a Wellfound search, send `India` in Location, toggle `linkedin`, `unstop` and `ycombinator` off, then Down into `Wellfound Roles`, ten more Downs to `Wellfound Max Experience`, and Right twice for `1`. Tab changes screens rather than moving between form fields. Capture the form before submission, active LOGS, completed LOGS, and RESULTS.
 
+The API replays its whole log to every new stream, so a reconnect has to replace the console, not add to it. To force one, put `scripts/relay.mjs` between the TUI and the API and restart the relay. It prints the port it listens on. After at least one search has logged:
+
+```bash
+R=.agents/skills/verify-is-dl/scripts/relay.mjs
+node "$R" "$IS_DL_VERIFY_API_PORT" >"$EV/relay.port" & relay=$!
+until [ -s "$EV/relay.port" ]; do sleep 0.1; done
+RP=$(cat "$EV/relay.port")
+$T start "http://127.0.0.1:$RP"
+$T key 2
+sleep 1
+$T capture "$EV/tui-logs-before-reconnect.txt"
+kill "$relay"; wait "$relay"
+node "$R" "$IS_DL_VERIFY_API_PORT" "$RP" >/dev/null & relay=$!
+sleep 5
+$T capture "$EV/tui-logs-after-reconnect.txt"
+$T stop
+kill "$relay"; wait "$relay"
+```
+
 ### Proof
 
-The first capture shows the SCRAPE form. RESULTS displays a run also returned by `/api/results`. Enter opens its jobs, and the next Enter shows job detail with source, pay, URL, and position metadata, and `Apply URL` on a Y Combinator job. A TUI-originated search also shows its keywords in LOGS and writes the run file.
+The first capture shows the SCRAPE form. RESULTS displays a run also returned by `/api/results`. Enter opens its jobs, and the next Enter shows job detail with source, pay, URL, and position metadata, and `Apply URL` on a Y Combinator job. A TUI-originated search also shows its keywords in LOGS and writes the run file. After the relay restart, `SCRAPE FINISHED` appears as many times as before it, once per search the API holds.
 
 ## Gotchas
 
 - `tui.sh send` types literal text. `tui.sh key` sends one tmux key such as `Tab`, `BTab`, `Space`, or `Enter`.
 - The TUI talks to `--api`, else `IS_DL_API_URL`, else `http://localhost:3000`. `tui.sh` passes the session's API.
 - Keys `1`, `2` and `3` switch screens and `q` quits even while a text field has focus, so none of them can be typed. A limit can only use the digits 0 and 4 to 9, and an emptied Limit field means 50.
-- Starting a search moves to LOGS automatically.
+- Starting a search moves to LOGS automatically. A search started through the API does not, so press `2`.
+- The TUI retries a dropped log stream every 2 seconds.
 - All four sources start selected. `Wellfound Roles` and `Wellfound Max Experience` exist only while `wellfound` is checked, and a search with no Wellfound role checked shows `select at least one Wellfound role`. `YC Roles`, `YC Max Experience` and the `YC Skip US-only` toggle exist only while `ycombinator` is checked, and a search with no YC role checked shows `select at least one Y Combinator role`.
 - The form is taller than the 40-row pane and scrolls with the focused field, so capture after moving focus to the field you want in the proof.
 - Export writes `results-export.zip` to `$IS_DL_VERIFY_DIR/tui-work/` because that is the TUI working directory.

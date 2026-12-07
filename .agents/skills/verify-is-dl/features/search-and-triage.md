@@ -108,7 +108,11 @@ Add a rejected `li_at` to that browser with Playwright's `connectOverCDP` and `a
 ```bash
 $D search -k software --source unstop --timeout 0 --json >"$EV/timeout-zero.json"
 printf '%s\n' "$?" >"$EV/timeout-zero.exit"
+$D search -k software --source unstop --limit 1.5 --json >"$EV/limit-fraction.json"
+printf '%s\n' "$?" >"$EV/limit-fraction.exit"
 ```
+
+Both exit 2. The second says `--limit must be a positive whole number, got "1.5".` A fraction used to pass and let each source return one job more than the limit.
 
 The blocklist needs a company the live corpus is showing right now, so take one from a first search and block it in a second. `--verbose` keeps the log on stderr next to `--json`:
 
@@ -178,6 +182,7 @@ For multi-source behavior, prove each entry in `meta.sources[]`. Exit 0 alone is
 ## Gotchas
 
 - `--limit` applies to each source and counts listings that passed `known` and the company blocklist.
+- Exit 5 means the search was interrupted by SIGINT or SIGTERM, and nothing else does. A source failing with an error that mentions an abort, such as Playwright's `net::ERR_ABORTED`, fails only that source and leaves the others in `meta.sources[]`.
 - Y Combinator ignores the keywords. A role page is the category, about 35 listings with no further pages, and `--remote-only` reads the role's own `/remote` page, which is a different set. A search for a role with few matches returns fewer than the limit.
 - Y Combinator writes countries as codes, such as `Bengaluru, KA, IN / Remote (IN)`. `--location India` matches because the source spells out the code that closes each place. A US state code closes a place with no country, so `San Francisco, CA` also matches `--location Canada`.
 - `--job-type` also reaches LinkedIn as query text, so `--job-type Internship` narrows both boards.
