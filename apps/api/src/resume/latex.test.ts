@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { CliError } from '../errors.ts';
-import { array, constantFrom, forAll, integer, map, oneOf, record, string } from '../property.ts';
+import {
+  array,
+  boolean,
+  constantFrom,
+  forAll,
+  integer,
+  map,
+  oneOf,
+  record,
+  string,
+} from '../property.ts';
 import { parseInline } from './inline.ts';
 import { escapeLatex, escapeUrl, renderInline, renderSection } from './latex.ts';
-import { parseResume, parseVariants, resolveVariant } from './schema.ts';
+import { type Item, parseResume, parseVariants, resolveVariant } from './schema.ts';
 
 describe('latex escaping', () => {
   const cases: Array<[string, string]> = [
@@ -275,6 +285,56 @@ describe('variant name properties', () => {
         expect(Object.keys(parseVariants(yaml, 'test'))).toEqual(names);
       } else {
         expect(() => parseVariants(yaml, 'test')).toThrow(CliError);
+      }
+    });
+  });
+});
+
+describe('variant tag properties', () => {
+  test('a tag filter keeps exactly the text items and bullets that share a tag, plus untagged text', async () => {
+    const tags = array(constantFrom<string[]>('ml', 'web', 'rust'), { maxLength: 2 });
+    const plan = record({
+      items: array(record({ text: boolean, tags, bullets: array(tags, { maxLength: 3 }) }), {
+        maxLength: 5,
+      }),
+      wanted: tags,
+    });
+    const basics = parseResume(RESUME, 'test').basics;
+    await forAll(plan, ({ items, wanted }) => {
+      const shares = (own: string[]) => own.some((tag) => wanted.includes(tag));
+      const resumeItems: Item[] = items.map((item, i) =>
+        item.text
+          ? { kind: 'text', id: `t${i}`, text: [], tags: item.tags }
+          : {
+              kind: 'entry',
+              id: `e${i}`,
+              role: 'Engineer',
+              tags: item.tags,
+              bullets: item.bullets.map((bulletTags, j) => ({
+                id: `e${i}b${j}`,
+                text: [],
+                tags: bulletTags,
+              })),
+            },
+      );
+      const resolved = resolveVariant(
+        { basics, sections: [{ id: 'work', title: 'Work', items: resumeItems }] },
+        { name: 'v', headline: 'h', sections: [], lead: [], drop: [], tags: wanted },
+      );
+      const kept = new Map(
+        resolved.sections.flatMap((section) => section.items).map((item) => [item.id, item]),
+      );
+      for (const item of resumeItems) {
+        if (item.kind === 'text') {
+          const keep = !wanted.length || !item.tags.length || shares(item.tags);
+          expect(kept.has(item.id), item.id).toBe(keep);
+          continue;
+        }
+        const bullets = item.bullets.filter((bullet) => !wanted.length || shares(bullet.tags));
+        const shown = kept.get(item.id);
+        expect(shown?.kind === 'entry' ? shown.bullets : undefined).toEqual(
+          bullets.length || !item.tags.length ? bullets : undefined,
+        );
       }
     });
   });
