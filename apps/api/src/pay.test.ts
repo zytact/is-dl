@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { detectLocationConflict } from './location-conflict.ts';
 import { classifyPay } from './pay.ts';
+import { array, boolean, constantFrom, forAll, integer, map, record } from './property.ts';
 import type { PayKind } from './types.ts';
 
 function kind(description: string): PayKind {
@@ -123,5 +124,70 @@ describe('location conflict', () => {
         requirementsText: null,
       }),
     ).toBeNull();
+  });
+});
+
+const payPill = map(
+  record({
+    amount: integer(1, 999),
+    scale: constantFrom('', 'K', '.5K', 'M'),
+    currency: constantFrom('₹', '$', '£', 'CA$', '€'),
+    code: constantFrom('', ' GBP', ' USD', ' INR'),
+    period: constantFrom('hr', 'month', 'yr'),
+    range: boolean,
+  }),
+  ({ amount, scale, currency, code, period, range }) => {
+    const figure = `${currency}${amount}${scale}${code}`;
+    return `${range ? `${figure} - ` : ''}${figure}/${period}`;
+  },
+);
+
+const otherPill = constantFrom(
+  'Remote',
+  'On-site',
+  'Hybrid',
+  'Full-time',
+  'Internship',
+  "I'm interested",
+  'Easy Apply',
+  '100+ applicants',
+  '24/7 support',
+);
+
+const payProse = constantFrom(
+  null,
+  'This is an unpaid internship.',
+  'Stipend: unpaid',
+  'No stipend is offered.',
+  'Salary: ₹40,000 per month.',
+  'We ship TypeScript.',
+);
+
+describe('pay pill properties', () => {
+  test('a pay pill makes a listing paid whatever the prose says', async () => {
+    const listing = record({
+      before: array(otherPill, { maxLength: 3 }),
+      pay: payPill,
+      after: array(otherPill, { maxLength: 3 }),
+      prose: payProse,
+    });
+    await forAll(listing, ({ before, pay, after, prose }) => {
+      expect(
+        classifyPay({
+          pills: [...before, pay, ...after],
+          descriptionText: prose,
+          requirementsText: null,
+        }),
+      ).toEqual({ kind: 'paid', evidence: pay, amount: null });
+    });
+  });
+
+  test('pills that are not pay leave the verdict to the prose', async () => {
+    const listing = record({ pills: array(otherPill, { maxLength: 5 }), prose: payProse });
+    await forAll(listing, ({ pills, prose }) => {
+      expect(classifyPay({ pills, descriptionText: prose, requirementsText: null })).toEqual(
+        classifyPay({ descriptionText: prose, requirementsText: null }),
+      );
+    });
   });
 });

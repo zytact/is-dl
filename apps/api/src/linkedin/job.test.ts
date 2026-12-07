@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
+import { array, constantFrom, forAll, oneOf, record, string } from '../property.ts';
 import { linkedinJobUrl, parseTopCardMeta, withoutExpandLabel } from './job.ts';
 
 describe('linkedinJobUrl', () => {
@@ -36,5 +37,40 @@ describe('withoutExpandLabel', () => {
 
   test('keeps a description that does not end with the label', () => {
     expect(withoutExpandLabel('Read more', '… more')).toBe('Read more');
+  });
+});
+
+describe('linkedin job page properties', () => {
+  test('the permalink uses the first all-digit currentJobId parameter and no look-alike', async () => {
+    const digits = string(constantFrom('0', '1', '7', '9'), { minLength: 1, maxLength: 5 });
+    const other = string(constantFrom('a', '1', '-', '%20'), { minLength: 1, maxLength: 4 });
+    const param = record({
+      name: constantFrom('currentJobId', 'xcurrentJobId', 'currentJobIdx', 'keywords', 'f_TPR'),
+      value: oneOf(digits, other),
+    });
+    await forAll(array(param, { maxLength: 5 }), (params) => {
+      const url = `https://www.linkedin.com/jobs/search-results/?${params
+        .map(({ name, value }) => `${name}=${value}`)
+        .join('&')}`;
+      const jobId = new URL(url).searchParams
+        .getAll('currentJobId')
+        .find((value) => /^\d+$/.test(value));
+      expect(linkedinJobUrl(url)).toBe(
+        jobId === undefined ? url : `https://www.linkedin.com/jobs/view/${jobId}/`,
+      );
+    });
+  });
+
+  test('the expand label comes off the end exactly once, and nothing else does', async () => {
+    const description = string(constantFrom('Build ', 'APIs', '.', '\n', ' ', 'more', '…'), {
+      maxLength: 6,
+    });
+    const label = constantFrom('… more', '…more', 'more', 'See more');
+    await forAll(record({ description, label }), ({ description, label }) => {
+      expect(withoutExpandLabel(`${description}${label}`, label)).toBe(description.trim() || null);
+      if (!description.endsWith(label)) {
+        expect(withoutExpandLabel(description, label)).toBe(description);
+      }
+    });
   });
 });
