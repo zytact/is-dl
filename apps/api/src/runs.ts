@@ -115,7 +115,7 @@ export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
   if (!existsSync(paths.runsDir)) return [];
 
   const files = (await readdir(paths.runsDir))
-    .filter((f) => f.endsWith('.json') && f !== 'index.json')
+    .filter((f) => f.endsWith('.json') && f !== basename(paths.runsIndex))
     .sort()
     .reverse();
 
@@ -188,15 +188,20 @@ export async function resolveRunId(paths: AppPaths, ref: string): Promise<string
   return latest.runId;
 }
 
-export async function readRun(paths: AppPaths, runId: string): Promise<PersistedRun> {
+function runFile(paths: AppPaths, runId: string): string {
   const filePath = join(paths.runsDir, `${runId}.json`);
-  const output = await tryReadRunFile(filePath);
+  if (filePath === paths.runsIndex) throw new CliError('ERROR', `Run not found: ${runId}`);
+  return filePath;
+}
+
+export async function readRun(paths: AppPaths, runId: string): Promise<PersistedRun> {
+  const output = await tryReadRunFile(runFile(paths, runId));
   if (!output) throw new CliError('ERROR', `Run not found: ${runId}`);
   return output;
 }
 
 export async function removeRun(paths: AppPaths, runId: string): Promise<string> {
-  const filePath = join(paths.runsDir, `${runId}.json`);
+  const filePath = runFile(paths, runId);
   if (!existsSync(filePath)) throw new CliError('ERROR', `Run not found: ${runId}`);
   await unlink(filePath);
   const runs = (await listRuns(paths)).filter((r) => r.runId !== runId);
