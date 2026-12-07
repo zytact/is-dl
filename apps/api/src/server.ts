@@ -18,8 +18,7 @@ interface SseClient {
 }
 
 let currentLogs: string[] = [];
-let isScraping = false;
-let scrapeAbortController: AbortController | null = null;
+let activeScrape: AbortController | null = null;
 const sseClients = new Set<SseClient>();
 
 function broadcast(payload: unknown): void {
@@ -38,10 +37,7 @@ const addLog = (msg: string) => {
   broadcast({ type: 'log', message: msg });
 };
 
-const notifyStatus = (status: boolean) => {
-  isScraping = status;
-  broadcast({ type: 'status', isScraping });
-};
+const statusEvent = () => ({ type: 'status', isScraping: activeScrape !== null });
 
 async function handleRequest(req: Request, options: ServerOptions) {
   const { paths } = options;
@@ -76,7 +72,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
 
         sseClients.add(client);
 
-        client.send(`data: ${JSON.stringify({ type: 'status', isScraping })}\n\n`);
+        client.send(`data: ${JSON.stringify(statusEvent())}\n\n`);
         for (const log of currentLogs) {
           client.send(`data: ${JSON.stringify({ type: 'log', message: log })}\n\n`);
         }
@@ -96,13 +92,6 @@ async function handleRequest(req: Request, options: ServerOptions) {
   }
 
   if (url.pathname === '/api/scrape' && req.method === 'POST') {
-    if (isScraping) {
-      return new Response(JSON.stringify({ error: 'Scraping already in progress' }), {
-        status: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
-    }
-
     let settings: SearchSettings;
     let triage: Triage;
     try {
@@ -124,11 +113,18 @@ async function handleRequest(req: Request, options: ServerOptions) {
       });
     }
 
-    currentLogs = [];
-    notifyStatus(true);
+    if (activeScrape) {
+      return new Response(JSON.stringify({ error: 'Scraping already in progress' }), {
+        status: 400,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
+    }
 
-    scrapeAbortController = new AbortController();
-    const signal = scrapeAbortController.signal;
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeScrape = controller;
+    currentLogs = [];
+    broadcast(statusEvent());
 
     search(paths, settings, triage, addLog, signal)
       .then(async (output) => {
@@ -140,8 +136,8 @@ async function handleRequest(req: Request, options: ServerOptions) {
         addLog(signal.aborted ? '\n--- SCRAPE ABORTED ---' : `\n--- SCRAPE FAILED: ${reason} ---`);
       })
       .finally(() => {
-        notifyStatus(false);
-        scrapeAbortController = null;
+        activeScrape = null;
+        broadcast(statusEvent());
       });
 
     return new Response(JSON.stringify({ success: true, message: 'Scraper started' }), {
@@ -150,7 +146,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
   }
 
   if (url.pathname === '/api/abort' && req.method === 'POST') {
-    if (!scrapeAbortController || !isScraping) {
+    if (!activeScrape) {
       return new Response(JSON.stringify({ error: 'No active scrape to abort' }), {
         status: 409,
         headers: { 'Access-Control-Allow-Origin': '*' },
@@ -158,7 +154,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
     }
 
     addLog('[SYSTEM] Abort requested.');
-    scrapeAbortController.abort();
+    activeScrape.abort();
     return new Response(JSON.stringify({ success: true, message: 'Abort signaled' }), {
       headers: { 'Access-Control-Allow-Origin': '*' },
     });
@@ -320,7 +316,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
 
   const close = (): Promise<void> => {
     // A scrape in flight owns a browser, which would outlive the server.
-    scrapeAbortController?.abort();
+    activeScrape?.abort();
     // Deleting the current entry mid-iteration is safe on a Set.
     for (const client of sseClients) client.end();
 

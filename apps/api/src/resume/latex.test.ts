@@ -26,6 +26,10 @@ describe('latex escaping', () => {
     });
   }
 
+  test('a url cannot close the href argument it sits in', () => {
+    expect(escapeUrl('https://example.com/a}b{c')).toBe('https://example.com/a\\%7Db\\%7Bc');
+  });
+
   test('urls only escape what breaks href', () => {
     expect(escapeUrl('https://example.com/a_b?x=1&y=2#frag')).toBe(
       'https://example.com/a_b?x=1&y=2\\#frag',

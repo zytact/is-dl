@@ -157,7 +157,7 @@ $T capture "$EV/tui-run-detail.txt"
 $T stop
 ```
 
-`tui.sh` owns one tmux session and supports `start`, `send <literal text>`, `key <tmux key>`, `capture <file>`, and `stop`. Captures contain the rendered terminal after each action. Use `Tab`, `BTab`, `Up`, `Down`, `Space`, `Enter`, and the app's numbered tabs. The TUI reads the same API state as the website and CLI.
+`tui.sh` owns one tmux session and supports `start [api url]`, `send <literal text>`, `key <tmux key>`, `capture <file>`, and `stop`. Captures contain the rendered terminal after each action. Use `Tab`, `BTab`, `Up`, `Down`, `Space`, `Enter`, and the app's numbered tabs. The TUI reads the same API state as the website and CLI.
 
 ## Evidence
 
@@ -203,4 +203,5 @@ Run cleanup after failed attempts. If launch failed before writing `session.env`
 | `scripts/drive.sh`    | Run the packed CLI inside the session, optionally with `--tty` |
 | `scripts/browser.mjs` | Drive and capture the dedicated Chromium over CDP              |
 | `scripts/tui.sh`      | Start, drive, capture, and stop the TUI tmux session           |
+| `scripts/relay.mjs`   | Relay a local port to the API, restarted to drop the TUI's SSE |
 | `scripts/cleanup.sh`  | Stop owned processes, remove scratch state, keep evidence      |

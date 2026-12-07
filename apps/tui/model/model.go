@@ -91,7 +91,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.logs.ApplyEvents(msg.Events)
 		stopped := false
 		for _, evt := range msg.Events {
-			if evt.Type != "status" {
+			if evt.Type != api.EventStatus {
 				continue
 			}
 			m.scrape.SetScraping(evt.IsScraping)

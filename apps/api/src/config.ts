@@ -326,11 +326,22 @@ function envBool(env: NodeJS.ProcessEnv, key: string): boolean | undefined {
   throw new CliError('CONFIG', `IS_DL_${key} must be a boolean, got "${value}".`);
 }
 
+export function parseDecimal(raw: string): number | undefined {
+  return /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : undefined;
+}
+
+export function requireCount(value: number, flag: string): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new CliError('USAGE', `${flag} must be a positive whole number, got "${value}".`);
+  }
+  return value;
+}
+
 function envNumber(env: NodeJS.ProcessEnv, key: string): number | undefined {
   const value = envString(env, key);
   if (value === undefined) return undefined;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
+  const parsed = parseDecimal(value);
+  if (parsed === undefined) {
     throw new CliError('CONFIG', `IS_DL_${key} must be a number, got "${value}".`);
   }
   return parsed;
@@ -447,10 +458,9 @@ export function resolveSearch(input: ResolveSearchInput): SearchSettings {
   if (merged.outDir && merged.outDir !== '-') {
     merged.outDir = expandHome(merged.outDir, input.home);
   }
-  for (const key of ['limit', 'timeout'] as const) {
-    if (!Number.isFinite(merged[key]) || merged[key] <= 0) {
-      throw new CliError('USAGE', `--${key} must be a positive number, got "${merged[key]}".`);
-    }
+  requireCount(merged.limit, '--limit');
+  if (!Number.isFinite(merged.timeout) || merged.timeout <= 0) {
+    throw new CliError('USAGE', `--timeout must be a positive number, got "${merged.timeout}".`);
   }
   merged.sources = readSources(merged.sources);
 
@@ -486,12 +496,19 @@ export function resolveServe(
   env: NodeJS.ProcessEnv,
   flags: Partial<ServeSettings>,
 ): ServeSettings {
-  return {
+  const settings = {
     ...DEFAULT_SERVE,
     ...compact(config.serve),
     ...envServeLayer(env),
     ...compact(flags),
   };
+  if (!Number.isInteger(settings.port) || settings.port < 1 || settings.port > 65535) {
+    throw new CliError(
+      'USAGE',
+      `--port must be a whole number from 1 to 65535, got "${settings.port}".`,
+    );
+  }
+  return settings;
 }
 
 const SERVE_FIELDS = { port: 'number', host: 'string' } as const satisfies Record<
@@ -521,8 +538,8 @@ export function coerceConfigValue(keyPath: string[], raw: string): ConfigValue {
   const type = fieldTypeFor(keyPath);
   switch (type) {
     case 'number': {
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed)) {
+      const parsed = parseDecimal(raw);
+      if (parsed === undefined) {
         throw new CliError('CONFIG', `"${keyPath.join('.')}" must be a number, got "${raw}".`);
       }
       return parsed;

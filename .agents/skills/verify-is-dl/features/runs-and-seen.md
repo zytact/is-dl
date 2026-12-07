@@ -24,14 +24,18 @@ $D search -k software --source unstop --unstop-roles software-development --limi
 $D runs list --json >"$EV/runs.json"
 $D runs show latest --json >"$EV/latest.json"
 $D search -k software --source unstop --unstop-roles software-development --limit 1 --exclude-seen --json >"$EV/unseen.json"
+$D runs list --limit abc --json >"$EV/runs-bad-limit.json"; printf '%s\n' "$?" >"$EV/runs-bad-limit.exit"
+$D runs rm index --json >"$EV/runs-rm-index.json"; printf '%s\n' "$?" >"$EV/runs-rm-index.exit"
 ```
 
 ### Proof
 
-The run id and count in `runs.json` match `search.json`. `latest.json` contains the same jobs. The saved run, `index.json`, and `seen.jsonl` exist below `$XDG_DATA_HOME/is-dl/`. Every non-null `source:jobId` from the first saved run appears in the ledger. The second run contains no id already present in the first run.
+The run id and count in `runs.json` match `search.json`. `latest.json` contains the same jobs. The saved run, `index.json`, and `seen.jsonl` exist below `$XDG_DATA_HOME/is-dl/`. Every non-null `source:jobId` from the first saved run appears in the ledger. The second run contains no id already present in the first run. `runs-bad-limit.exit` is 2 with `--limit must be a number, got "abc".`, and `runs-rm-index.exit` is 1 with `Run not found: index` while `runs/index.json` is still there.
 
 ## Gotchas
 
+- `runs list --limit` takes a positive whole number. `1.5`, `0` and `abc` exit 2 instead of printing a shorter or empty list.
+- `index.json` holds the run list, not a run, in any letter case, so `runs show index` and `runs rm Index` both say `Run not found`.
 - Removing a run leaves the existing seen ledger intact. A missing ledger is rebuilt on the next saved or `--exclude-seen` search using only remaining runs.
 - Config, profiles, or `IS_DL_OUT_DIR` can override the default output even without `--out`.
 - A null job id cannot be tracked and may resurface.

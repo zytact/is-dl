@@ -42,7 +42,9 @@ The bounded SSE capture starts before the POST; curl exit 28 is its expected tim
 ## Gotchas
 
 - `POST /api/scrape` returns before the search finishes. Observe SSE or poll results.
-- A second active scrape returns HTTP 400.
+- A second active scrape returns HTTP 400, including one whose body was still arriving when the first started. The body is read and checked first, so an invalid body during a scrape gets its own 400 reason.
+- `DELETE /api/results/index.json` is 404, since the index is not a run.
+- `--port`, `IS_DL_SERVE_PORT` and `[serve].port` take a whole number from 1 to 65535. Anything else exits 2 before binding.
 - Abort with no active scrape returns HTTP 409.
 - List fields take a JSON array or a comma-separated string. The search keys are `SEARCH_FIELDS` camelCased except `outDir`, plus `debug`, `excludeSeen`, `excludeApplied` and `excludeUnpaid`. API results always enter the run store. An unknown key or source is HTTP 400 with the reason. A body with no `sources` runs all four boards, so name them.
 - The body resolves over the server's config and `IS_DL_*` env, the way `search` flags do.

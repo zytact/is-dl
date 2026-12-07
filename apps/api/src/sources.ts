@@ -61,10 +61,6 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && /abort/i.test(error.message);
-}
-
 /**
  * Newest first, with undated listings last. Ties break on source then id so the
  * same two result sets always merge into the same order.
@@ -102,6 +98,10 @@ function failure(failed: Array<{ source: JobSource; error: unknown }>): unknown 
   return new CliError(shared, `Every source failed. ${detail}`);
 }
 
+type Settled =
+  | { runner: SourceRunner; ok: true; jobs: JobListing[] }
+  | { runner: SourceRunner; ok: false; error: unknown };
+
 export interface RunSourcesOptions {
   /** Recorded verbatim as `meta.filters`. Per-source filters are the caller's to assemble. */
   filters: SearchMeta['filters'];
@@ -131,35 +131,38 @@ export async function runSources(
   onLog(`  Remote only: ${query.remoteOnly ? 'Yes' : 'No'}\n`);
 
   const settled = await Promise.all(
-    runners.map(async (runner) => {
+    runners.map(async (runner): Promise<Settled> => {
       try {
         const jobs = await runner.run(query, {
           onLog: tagLog(onLog, runner.source),
           signal,
         });
-        return { runner, jobs, error: null as unknown };
+        return { runner, ok: true, jobs };
       } catch (error) {
-        if (isAbort(error)) throw error;
-        return { runner, jobs: [] as JobListing[], error: error as unknown };
+        if (signal?.aborted) throw error;
+        return { runner, ok: false, error };
       }
     }),
   );
 
-  const runs: SourceRun[] = settled.map(({ runner, jobs, error }) => ({
-    source: runner.source,
-    status: error ? 'failed' : 'ok',
-    count: jobs.length,
-    error: error ? message(error) : null,
-  }));
+  const runs: SourceRun[] = settled.map((result) =>
+    result.ok
+      ? { source: result.runner.source, status: 'ok', count: result.jobs.length, error: null }
+      : { source: result.runner.source, status: 'failed', count: 0, error: message(result.error) },
+  );
 
   for (const run of runs) {
     if (run.status === 'failed') onLog(`WARNING: ${run.source} failed: ${run.error}`);
     else onLog(`${run.source}: ${run.count} jobs.`);
   }
 
-  const ok = settled.filter(({ error }) => !error);
+  const ok = settled.filter((result) => result.ok);
   if (!ok.length) {
-    throw failure(settled.map(({ runner, error }) => ({ source: runner.source, error })));
+    throw failure(
+      settled.flatMap((result) =>
+        result.ok ? [] : [{ source: result.runner.source, error: result.error }],
+      ),
+    );
   }
 
   // A single source keeps its own ordering; only a merge needs a common one.

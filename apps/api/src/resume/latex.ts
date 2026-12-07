@@ -28,9 +28,16 @@ export function escapeLatex(text: string): string {
   return text.replace(ESCAPE_RE, (char) => ESCAPES[char] ?? char);
 }
 
-/** URLs go into \href, where only these three characters are unsafe. */
+const URL_ESCAPES: Record<string, string> = {
+  '\\': '\\\\',
+  '#': '\\#',
+  '%': '\\%',
+  '{': '\\%7B',
+  '}': '\\%7D',
+};
+
 export function escapeUrl(url: string): string {
-  return url.replace(/[\\#%]/g, (char) => `\\${char}`);
+  return url.replace(/[\\#%{}]/g, (char) => URL_ESCAPES[char] ?? char);
 }
 
 const ICON = /^fa[A-Za-z0-9]+\*?$/;

@@ -1,4 +1,5 @@
 import type { Ctx } from '../cli-context.ts';
+import { parseDecimal } from '../config.ts';
 import { CliError } from '../errors.ts';
 import { listingRank } from '../listing.ts';
 import { listRuns, readRun, resolveRunId } from '../runs.ts';
@@ -21,6 +22,14 @@ export function usage<T>(parse: () => T): T {
   } catch (err) {
     throw new CliError('USAGE', err instanceof Error ? err.message : String(err));
   }
+}
+
+export function readNumberFlag(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = parseDecimal(value);
+  if (parsed === undefined)
+    throw new CliError('USAGE', `${flag} must be a number, got "${value}".`);
+  return parsed;
 }
 
 export function readSourceFlag(value: string | undefined): JobSource | undefined {

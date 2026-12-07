@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vite-plus/test';
 import {
+  coerceConfigValue,
   DEFAULT_SEARCH,
   type LoadedConfig,
   loadConfig,
   parseConfigLayer,
   resolveResumeDir,
   resolveSearch,
+  resolveServe,
 } from './config.ts';
 import { CliError } from './errors.ts';
 
@@ -174,6 +176,31 @@ describe('config validation', () => {
     expect(() => resolveSearch({ config: empty, env: {}, flags: { timeout: 0 } })).toThrow(
       '--timeout must be a positive number, got "0".',
     );
+  });
+
+  test('a limit has to be a whole number, since it caps how many jobs a source returns', () => {
+    expect(() => resolveSearch({ config: empty, env: {}, flags: { limit: 1.5 } })).toThrow(
+      '--limit must be a positive whole number, got "1.5".',
+    );
+  });
+
+  test('a number is written in decimal, not in any form Number() reads', () => {
+    for (const raw of ['0x10', '1e3', ' 5', '']) {
+      expect(() => coerceConfigValue(['limit'], raw)).toThrow(`"limit" must be a number`);
+    }
+    expect(() => resolveSearch({ config: empty, env: { IS_DL_LIMIT: '0x10' }, flags: {} })).toThrow(
+      'IS_DL_LIMIT must be a number, got "0x10".',
+    );
+    expect(coerceConfigValue(['wellfound-max-experience'], '-1.5')).toBe(-1.5);
+  });
+
+  test('a serve port has to be one a socket can bind', () => {
+    for (const port of [0, 1.5, 70000, Number.NaN]) {
+      expect(() => resolveServe(empty, {}, { port })).toThrow(
+        `--port must be a whole number from 1 to 65535, got "${port}".`,
+      );
+    }
+    expect(resolveServe(empty, { IS_DL_SERVE_PORT: '8080' }, {}).port).toBe(8080);
   });
 
   test('an unknown profile name is a config error', async () => {
