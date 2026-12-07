@@ -1,5 +1,7 @@
 import { expect, test } from 'vite-plus/test';
+import { camel, SEARCH_FIELDS } from './config.ts';
 import { CliError } from './errors.ts';
+import { array, constantFrom, forAll, record, string } from './property.ts';
 import { readSearchBody } from './search.ts';
 
 test('a body reads like the search flags, and an empty field still counts', () => {
@@ -39,4 +41,21 @@ test.each([
 ])('rejects %j', (body, message) => {
   expect(() => readSearchBody(body)).toThrow(CliError);
   expect(() => readSearchBody(body)).toThrow(message);
+});
+
+test('a list field reads the same from a JSON array as from its comma-joined text', async () => {
+  const listFields = Object.entries(SEARCH_FIELDS)
+    .filter(([, type]) => type === 'string[]')
+    .map(([key]) => camel(key));
+  const body = record({
+    field: constantFrom(...listFields),
+    items: array(string(constantFrom('a', 'B', ' ', '-', 'x y'), { maxLength: 4 }), {
+      maxLength: 4,
+    }),
+  });
+  await forAll(body, ({ field, items }) => {
+    const expected = { [field]: items.map((item) => item.trim()).filter(Boolean) };
+    expect(readSearchBody({ [field]: items }).flags).toEqual(expected);
+    expect(readSearchBody({ [field]: items.join(',') }).flags).toEqual(expected);
+  });
 });
