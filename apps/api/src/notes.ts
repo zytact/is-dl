@@ -206,15 +206,16 @@ export async function updateNote(
   edit: NoteEdit,
 ): Promise<NoteUpdate> {
   const current = await readNote(paths, ref, id);
-  const note: Note = {
+  const text = serializeNote({
     ...current,
     title: edit.title ?? current.title,
     url: edit.url ?? current.url,
     body: edit.body ?? current.body,
-  };
+  });
+  const note = parseNote(ref, id, current.file, text);
   const changed =
     note.title !== current.title || note.url !== current.url || note.body !== current.body;
-  if (changed) await writeFile(note.file, serializeNote(note), 'utf-8');
+  if (changed) await writeFile(note.file, text, 'utf-8');
   return { note, changed };
 }
 
