@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { CliError } from '../errors.ts';
-import { escapeLatex, escapeUrl, renderSection } from './latex.ts';
+import { constantFrom, forAll, map, oneOf, record, string } from '../property.ts';
+import { parseInline } from './inline.ts';
+import { escapeLatex, escapeUrl, renderInline, renderSection } from './latex.ts';
 import { parseResume, parseVariants, resolveVariant } from './schema.ts';
 
 describe('latex escaping', () => {
@@ -164,5 +166,97 @@ describe('variant resolution', () => {
 
   test('duplicate ids are rejected at parse time', () => {
     expect(() => parseResume(RESUME.replace('id: "b"', 'id: "a"'), 'test')).toThrow(CliError);
+  });
+});
+
+const prose = string(
+  constantFrom(
+    'a',
+    'Z',
+    '7',
+    ' ',
+    '\n',
+    '🙂',
+    '\\',
+    '{',
+    '}',
+    '%',
+    '#',
+    '&',
+    '$',
+    '_',
+    '~',
+    '^',
+    '<',
+    '>',
+    '|',
+    '₹',
+  ),
+  { maxLength: 24 },
+);
+
+const words = string(
+  constantFrom('ab', ' ', '{', '}', '%', '#', '&', '_', '~', '\\*', '\\[', '\\\\'),
+  { maxLength: 6 },
+);
+
+const url = string(constantFrom('https://x.dev/', '{', '}', '%', '#', '\\', '&', '_', '?q=1'), {
+  minLength: 1,
+  maxLength: 6,
+});
+
+const markup = string(
+  oneOf(
+    words,
+    map(words, (text) => `**${text}**`),
+    map(record({ text: words, url }), ({ text, url }) => `[${text}](${url})`),
+  ),
+  { maxLength: 5 },
+);
+
+function tokens(latex: string, pattern: RegExp): string[] {
+  const found = latex.match(pattern) ?? [];
+  expect(found.join(''), 'tokens cover the whole output').toBe(latex);
+  return found;
+}
+
+function unbalanced(latex: string): string | null {
+  let depth = 0;
+  for (const token of tokens(latex, /\\[A-Za-z]+|\\[^A-Za-z]|[^\\]/gu)) {
+    if (token === '%' || token === '#') return `a bare ${token} in ${latex}`;
+    if (token === '{') depth++;
+    if (token === '}' && --depth < 0) return `a } closes a group it did not open in ${latex}`;
+  }
+  return depth === 0 ? null : `${depth} group(s) left open in ${latex}`;
+}
+
+describe('latex escaping properties', () => {
+  test('prose escapes to one safe token per character', async () => {
+    await forAll(prose, (text) => {
+      const escaped = tokens(escapeLatex(text), /\\[A-Za-z]+\{\}|\\[^A-Za-z]|[^\\]/gu);
+      expect(escaped).toHaveLength(Array.from(text).length);
+      expect(escaped.filter((token) => /^[\\{}%#&$_~^<>|₹]$/u.test(token))).toEqual([]);
+    });
+  });
+
+  test('a url escapes to one token per character, with nothing that can end its href', async () => {
+    await forAll(prose, (url) => {
+      const escaped = tokens(escapeUrl(url), /\\%7[BD]|\\[\\#%]|[^\\]/gu);
+      expect(escaped).toHaveLength(Array.from(url).length);
+      expect(escaped.filter((token) => /^[\\{}%#]$/.test(token))).toEqual([]);
+    });
+  });
+
+  test('rendered markup never closes a group it did not open or comments out the rest', async () => {
+    await forAll(markup, (text) => {
+      let nodes: ReturnType<typeof parseInline>;
+      try {
+        nodes = parseInline(text, 'test');
+      } catch (error) {
+        expect(error).toBeInstanceOf(CliError);
+        return;
+      }
+      expect(unbalanced(renderInline(nodes))).toBeNull();
+    });
   });
 });
