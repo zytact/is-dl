@@ -3,9 +3,11 @@ package model
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/table"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/zytact/is-dl-tui/api"
 )
 
@@ -198,5 +200,21 @@ func TestFormatPay_OnlyShowsPublishedFigures(t *testing.T) {
 	single := &api.PayInfo{Kind: "paid", Amount: &api.PayAmount{Min: &min, Max: &min, Currency: "INR", Period: "unknown"}}
 	if got := formatPay(single); got != "paid: INR 20000" {
 		t.Errorf("unexpected single figure: %q", got)
+	}
+}
+
+func TestRunView_DescribesTheJobLeftOpenInJobView(t *testing.T) {
+	r := newTestResults(&mockClient{})
+	r, _ = r.Update(resultDetailMsg{filename: "a.json", result: sourcedResult()})
+
+	r, _ = r.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	r, _ = r.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	r, _ = r.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if r.detailTable.Cursor() != 1 {
+		t.Fatalf("expected the table on the second job, got %d", r.detailTable.Cursor())
+	}
+	if !strings.Contains(r.detailViewport.View(), "https://unstop.test/2") {
+		t.Errorf("expected the second job's description, got:\n%s", r.detailViewport.View())
 	}
 }
