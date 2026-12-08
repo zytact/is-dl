@@ -24,7 +24,7 @@ import {
   listRuns,
   newRunId,
   readRun,
-  readRunIfItMayHold,
+  readRunsThatMayHold,
   rebuildSeen,
   removeRun,
   saveRun,
@@ -371,23 +371,37 @@ describe('reading a run only when it may hold a job', () => {
       async ({ jobIds, spelling }) => {
         const paths = await runSpelled(jobIds, spelling);
         for (const id of jobIds) {
-          const run = await readRunIfItMayHold(paths, 'legacy', id);
-          expect(run?.jobs.map((job) => job.jobId)).toEqual(jobIds);
+          const runs = await readRunsThatMayHold(paths, ['legacy'], id);
+          expect(runs.map(({ output }) => output.jobs.map((job) => job.jobId))).toEqual([jobIds]);
         }
       },
       { runs: 80 },
     );
   });
 
+  test('reads more runs than it has readers and keeps their order', async () => {
+    const paths = await runsIn(legacy);
+    const runIds = Array.from({ length: 70 }, (_, i) => `run-${String(i).padStart(2, '0')}`);
+    for (const [i, runId] of runIds.entries()) {
+      const jobs = i % 3 === 0 ? [] : [{ source: 'unstop', jobId: '7' }];
+      await writeFile(join(paths.runsDir, `${runId}.json`), JSON.stringify({ ...legacy, jobs }));
+    }
+    const newestFirst = runIds.toReversed();
+    const found = await readRunsThatMayHold(paths, newestFirst, '7');
+    expect(found.map(({ runId }) => runId)).toEqual(
+      newestFirst.filter((runId) => Number(runId.slice(4)) % 3 !== 0),
+    );
+  });
+
   test('skips a run that never names the id', async () => {
     const paths = await runSpelled(['42', '4210'], 'plain');
-    expect(await readRunIfItMayHold(paths, 'legacy', '421')).toBeNull();
+    expect(await readRunsThatMayHold(paths, ['legacy'], '421')).toEqual([]);
   });
 
   test('fails like readRun on a missing run or a corrupt one that names the id', async () => {
     const paths = await runsIn(legacy);
     await writeFile(join(paths.runsDir, 'corrupt.json'), '{"jobs": [{"jobId": "1"', 'utf-8');
-    await expect(readRunIfItMayHold(paths, 'missing', '1')).rejects.toThrow('Run not found');
-    await expect(readRunIfItMayHold(paths, 'corrupt', '1')).rejects.toThrow('Run not found');
+    await expect(readRunsThatMayHold(paths, ['missing'], '1')).rejects.toThrow('Run not found');
+    await expect(readRunsThatMayHold(paths, ['corrupt'], '1')).rejects.toThrow('Run not found');
   });
 });

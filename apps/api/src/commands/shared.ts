@@ -1,8 +1,9 @@
 import type { Ctx } from '../cli-context.ts';
+import type { AppPaths } from '../paths.ts';
 import { parseNumber } from '../config.ts';
 import { CliError } from '../errors.ts';
 import { listingRank } from '../listing.ts';
-import { listRuns, readRunIfItMayHold, resolveRunId } from '../runs.ts';
+import { listRuns, readRun, readRunsThatMayHold, resolveRunId } from '../runs.ts';
 import { isJobSource, JOB_SOURCES, type JobListing, type JobSource } from '../types.ts';
 
 export const GLOBAL_OPTIONS = {
@@ -39,6 +40,11 @@ export function readSourceFlag(value: string | undefined): JobSource | undefined
   return value;
 }
 
+async function readRunRef(paths: AppPaths, ref: string) {
+  const runId = await resolveRunId(paths, ref);
+  return { runId, output: await readRun(paths, runId) };
+}
+
 /** The newest run's copy of a job, unless an older run kept more of it. See `listingRank`. */
 export async function findJob(
   ctx: Ctx,
@@ -46,21 +52,17 @@ export async function findJob(
   fromRun: string | undefined,
   source: JobSource | undefined,
 ): Promise<{ job: JobListing; runId: string } | null> {
-  const runIds = fromRun
-    ? [await resolveRunId(ctx.paths, fromRun)]
-    : (await listRuns(ctx.paths)).map((run) => run.runId);
-
-  const runs = await Promise.all(
-    runIds.map(async (runId) => ({
-      runId,
-      output: await readRunIfItMayHold(ctx.paths, runId, jobId),
-    })),
-  );
+  const runs = fromRun
+    ? [await readRunRef(ctx.paths, fromRun)]
+    : await readRunsThatMayHold(
+        ctx.paths,
+        (await listRuns(ctx.paths)).map((run) => run.runId),
+        jobId,
+      );
 
   let match: { job: JobListing; runId: string } | null = null;
   const boards = new Set<JobSource>();
   for (const { runId, output } of runs) {
-    if (!output) continue;
     for (const job of output.jobs) {
       if (job.jobId !== jobId) continue;
       if (source && job.source !== source) continue;

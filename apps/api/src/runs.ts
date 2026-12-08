@@ -259,7 +259,7 @@ function mayHoldJob(raw: Buffer, jobId: string): boolean {
   );
 }
 
-export async function readRunIfItMayHold(
+async function readRunIfItMayHold(
   paths: AppPaths,
   runId: string,
   jobId: string,
@@ -271,6 +271,25 @@ export async function readRunIfItMayHold(
   const output = tryParseRun(raw.toString('utf-8'));
   if (!output) throw new RunNotFoundError(runId);
   return output;
+}
+
+const CONCURRENT_RUN_READS = 32;
+
+export async function readRunsThatMayHold(
+  paths: AppPaths,
+  runIds: readonly string[],
+  jobId: string,
+): Promise<{ runId: string; output: PersistedRun }[]> {
+  const outputs: (PersistedRun | null)[] = runIds.map(() => null);
+  const pending = runIds.entries();
+  const worker = async () => {
+    for (const [i, runId] of pending) outputs[i] = await readRunIfItMayHold(paths, runId, jobId);
+  };
+  await Promise.all(Array.from({ length: CONCURRENT_RUN_READS }, worker));
+  return runIds.flatMap((runId, i) => {
+    const output = outputs[i];
+    return output ? [{ runId, output }] : [];
+  });
 }
 
 export async function removeRun(paths: AppPaths, runId: string): Promise<string> {
