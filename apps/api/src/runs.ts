@@ -1,11 +1,34 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { emptyAiAgentSignals, summarizeAiAgentSignals } from './ai-agent-detector.ts';
 import { CliError } from './errors.ts';
 import { ensureDir } from './fs.ts';
+import { isRecord } from './parse.ts';
 import type { AppPaths } from './paths.ts';
+import { emptyPay, summarizePay } from './pay.ts';
 import { appendSeen, newSeenRecords, readSeen, recordSeen } from './seen.ts';
-import type { PersistedMeta, PersistedRun, ScraperOutput } from './types.ts';
+import {
+  isJobSource,
+  type JobListing,
+  type PersistedMeta,
+  type PersistedRun,
+  type ScraperOutput,
+} from './types.ts';
+
+export class RunNotFoundError extends CliError {
+  constructor(runId: string) {
+    super('ERROR', `Run not found: ${runId}`);
+  }
+}
+
+/** Fields a run file written by an older version can lack. */
+type AddedJobFields = 'source' | 'aiAgentSignals' | 'pay' | 'locationConflict';
+type AddedMetaFields = 'sources' | 'aiAgentSummary' | 'paySummary';
+
+type StoredJob = Omit<JobListing, AddedJobFields> & Partial<Pick<JobListing, AddedJobFields>>;
+type StoredMeta = Omit<PersistedMeta, AddedMetaFields> &
+  Partial<Pick<PersistedMeta, AddedMetaFields>>;
 
 export interface RunSummary {
   runId: string;
@@ -107,8 +130,14 @@ export async function knownJobKeys(paths: AppPaths): Promise<Set<string>> {
   return new Set((await readSeen(paths.seenLog)).keys());
 }
 
+function isCurrentMeta(meta: StoredMeta): meta is PersistedMeta {
+  return (
+    meta.sources !== undefined && meta.aiAgentSummary !== undefined && meta.paySummary !== undefined
+  );
+}
+
 /** An index entry as it is on disk, which may predate any field added since. */
-type CachedSummary = Omit<RunSummary, 'meta'> & { meta?: PersistedMeta };
+type CachedSummary = Omit<RunSummary, 'meta'> & { meta?: StoredMeta };
 
 /** The index is a cache. A directory scan is the source of truth when it is stale. */
 export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
@@ -136,9 +165,9 @@ export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
   for (const file of files) {
     const runId = runIdFromFilename(file);
     const cached = indexed.get(runId);
-    // An entry with no meta predates the cache carrying it. Reading the file is
-    // what the caller would otherwise do for every run, every time.
-    if (cached?.meta) {
+    // An entry whose meta is missing or partial predates the cache carrying it.
+    // Reading the file is what the caller would otherwise do for every run, every time.
+    if (cached?.meta && isCurrentMeta(cached.meta)) {
       summaries.push({ ...cached, meta: cached.meta });
       continue;
     }
@@ -160,15 +189,32 @@ async function tryWriteIndex(paths: AppPaths, runs: RunSummary[]): Promise<void>
   }
 }
 
-/** A missing `sources` becomes an explicit null, so callers cannot read past it. */
+/**
+ * Fills what an older run file lacks, so a read run holds what `PersistedRun`
+ * says. A missing `sources` becomes an explicit null, since nothing can
+ * reconstruct it. Jobs from before multi-source search name no source, and
+ * every such run searched the one board `meta.source` names, LinkedIn.
+ */
 function normalizeRun(parsed: unknown): PersistedRun | null {
-  if (typeof parsed !== 'object' || parsed === null) return null;
-  const run = parsed as Partial<PersistedRun>;
-  if (!run.meta || !Array.isArray(run.jobs)) return null;
-  const sources = run.meta.sources;
+  if (!isRecord(parsed) || !isRecord(parsed.meta) || !Array.isArray(parsed.jobs)) return null;
+  const run = parsed as { meta: StoredMeta; jobs: StoredJob[] };
+  const legacySource = isJobSource(run.meta.source) ? run.meta.source : 'linkedin';
+  const jobs = run.jobs.map((job) => ({
+    ...job,
+    source: job.source ?? legacySource,
+    aiAgentSignals: job.aiAgentSignals ?? emptyAiAgentSignals(),
+    pay: job.pay ?? emptyPay(),
+    locationConflict: job.locationConflict ?? null,
+  }));
+  const { sources, aiAgentSummary, paySummary } = run.meta;
   return {
-    meta: { ...run.meta, sources: Array.isArray(sources) ? sources : null },
-    jobs: run.jobs,
+    meta: {
+      ...run.meta,
+      sources: Array.isArray(sources) ? sources : null,
+      aiAgentSummary: aiAgentSummary ?? summarizeAiAgentSignals(jobs),
+      paySummary: paySummary ?? summarizePay(jobs),
+    },
+    jobs,
   };
 }
 
@@ -194,19 +240,19 @@ function isIndexFile(paths: AppPaths, name: string): boolean {
 
 function runFile(paths: AppPaths, runId: string): string {
   const name = `${runId}.json`;
-  if (isIndexFile(paths, name)) throw new CliError('ERROR', `Run not found: ${runId}`);
+  if (isIndexFile(paths, name)) throw new RunNotFoundError(runId);
   return join(paths.runsDir, name);
 }
 
 export async function readRun(paths: AppPaths, runId: string): Promise<PersistedRun> {
   const output = await tryReadRunFile(runFile(paths, runId));
-  if (!output) throw new CliError('ERROR', `Run not found: ${runId}`);
+  if (!output) throw new RunNotFoundError(runId);
   return output;
 }
 
 export async function removeRun(paths: AppPaths, runId: string): Promise<string> {
   const filePath = runFile(paths, runId);
-  if (!existsSync(filePath)) throw new CliError('ERROR', `Run not found: ${runId}`);
+  if (!existsSync(filePath)) throw new RunNotFoundError(runId);
   await unlink(filePath);
   const runs = (await listRuns(paths)).filter((r) => r.runId !== runId);
   await writeJson(paths.runsIndex, { runs });

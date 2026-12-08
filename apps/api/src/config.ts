@@ -434,7 +434,7 @@ function checkSources(values: readonly unknown[]): void {
   if (unknown !== undefined) {
     throw new CliError(
       'CONFIG',
-      `Unknown source "${String(unknown)}". Use one of: ${JOB_SOURCES.join(', ')}`,
+      `Unknown source ${JSON.stringify(unknown)}. Use one of: ${JOB_SOURCES.join(', ')}`,
     );
   }
 }
