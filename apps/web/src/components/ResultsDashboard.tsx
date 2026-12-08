@@ -5,6 +5,9 @@ import { deleteRun, downloadFrom } from '../api';
 import { type RunListEntry, SOURCE_LABELS, type SourceRun } from '../types';
 import { ResultsInspector } from './ResultsInspector';
 
+const ROW_STAGGER_S = 0.05;
+const STAGGERED_ROWS = 10;
+
 interface ResultEntry {
   id: string;
   title: string;
@@ -198,7 +201,10 @@ export function ResultsDashboard() {
                           opacity: isDeleting === job.filename ? 0.3 : 1,
                           y: 0,
                         }}
-                        transition={{ duration: 0.3, delay: idx * 0.05 }}
+                        transition={{
+                          duration: 0.3,
+                          delay: Math.min(idx, STAGGERED_ROWS) * ROW_STAGGER_S,
+                        }}
                         className="border-b border-brand-border transition-colors group/row cursor-crosshair relative hover:bg-brand-cyan/5 hover:border-brand-cyan"
                         onClick={() => setSelectedFile(job.filename)}
                       >
