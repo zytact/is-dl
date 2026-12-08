@@ -1,5 +1,16 @@
 import { defineConfig } from 'vite-plus';
 
+const generatedDirs = [
+  'dist',
+  'apps/api/out',
+  'apps/web/dist',
+  'apps/web/node_modules/.tmp',
+  'apps/web/node_modules/.vite-temp',
+  'apps/tui/bin',
+];
+
+const taskInput = [{ auto: true }, ...generatedDirs.flatMap((dir) => [`!${dir}`, `!${dir}/**`])];
+
 export default defineConfig({
   // tsdown keeps package.json dependencies external by default, which is what
   // Playwright needs to find its browser install.
@@ -17,39 +28,11 @@ export default defineConfig({
       // CI/repeatable workflows only. Dev/start/scraper scripts stay uncached.
       check: {
         command: ['vp fmt --check --threads=4', 'vp lint --threads=4'],
-        input: [
-          { auto: true },
-          '!dist',
-          '!dist/**',
-          '!apps/api/out',
-          '!apps/api/out/**',
-          '!apps/web/dist',
-          '!apps/web/dist/**',
-          '!apps/web/node_modules/.tmp',
-          '!apps/web/node_modules/.tmp/**',
-          '!apps/web/node_modules/.vite-temp',
-          '!apps/web/node_modules/.vite-temp/**',
-          '!apps/tui/bin',
-          '!apps/tui/bin/**',
-        ],
+        input: taskInput,
       },
       test: {
         command: ['vp test run', 'cd apps/tui && go test -p 4 ./...'],
-        input: [
-          { auto: true },
-          '!dist',
-          '!dist/**',
-          '!apps/api/out',
-          '!apps/api/out/**',
-          '!apps/web/dist',
-          '!apps/web/dist/**',
-          '!apps/web/node_modules/.tmp',
-          '!apps/web/node_modules/.tmp/**',
-          '!apps/web/node_modules/.vite-temp',
-          '!apps/web/node_modules/.vite-temp/**',
-          '!apps/tui/bin',
-          '!apps/tui/bin/**',
-        ],
+        input: taskInput,
       },
       build: {
         command: [
@@ -60,21 +43,7 @@ export default defineConfig({
           '(cd apps/tui && go build -o bin/is-dl-tui .)',
         ],
         env: ['NODE_ENV', 'VITE_*'],
-        input: [
-          { auto: true },
-          '!dist',
-          '!dist/**',
-          '!apps/api/out',
-          '!apps/api/out/**',
-          '!apps/web/dist',
-          '!apps/web/dist/**',
-          '!apps/web/node_modules/.tmp',
-          '!apps/web/node_modules/.tmp/**',
-          '!apps/web/node_modules/.vite-temp',
-          '!apps/web/node_modules/.vite-temp/**',
-          '!apps/tui/bin',
-          '!apps/tui/bin/**',
-        ],
+        input: taskInput,
         output: [
           { pattern: 'dist/**', base: 'workspace' },
           { pattern: 'apps/web/dist/**', base: 'workspace' },
@@ -95,20 +64,13 @@ export default defineConfig({
     ignorePatterns: [
       'dist/**',
       'node_modules/**',
-      '.turbo/**',
       'apps/api/out/**',
       'apps/tui/bin/**',
       'CHANGELOG.md',
     ],
   },
   lint: {
-    ignorePatterns: [
-      'dist/**',
-      'node_modules/**',
-      '.turbo/**',
-      'apps/api/out/**',
-      'apps/tui/bin/**',
-    ],
+    ignorePatterns: ['dist/**', 'node_modules/**', 'apps/api/out/**', 'apps/tui/bin/**'],
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
     options: { typeAware: true, typeCheck: true },
