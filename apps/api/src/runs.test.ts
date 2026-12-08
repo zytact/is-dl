@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -274,6 +275,28 @@ describe('run file properties', () => {
         expect(sources === null || Array.isArray(sources)).toBe(true);
       },
       { runs: 60 },
+    );
+  });
+});
+
+describe('run index properties', () => {
+  test('no casing of the index file name reads, lists or removes as a run', async () => {
+    const casing = map(integer(0, 31), (mask) =>
+      Array.from('index', (char, i) => ((mask >> i) & 1 ? char.toUpperCase() : char)).join(''),
+    );
+    await forAll(
+      casing,
+      async (runId) => {
+        const paths = await runsIn(legacy);
+        const file = join(paths.runsDir, `${runId}.json`);
+        await writeFile(file, JSON.stringify(legacy), 'utf-8');
+
+        await expect(readRun(paths, runId)).rejects.toBeInstanceOf(CliError);
+        await expect(removeRun(paths, runId)).rejects.toBeInstanceOf(CliError);
+        expect(existsSync(file)).toBe(true);
+        expect((await listRuns(paths)).map((run) => run.runId)).toEqual(['legacy']);
+      },
+      { runs: 32 },
     );
   });
 });

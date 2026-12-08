@@ -226,7 +226,16 @@ const plannedCard = record({
   known: boolean,
   blockedOnCard: constantFrom(false, false, false, true),
   blockedInPane: constantFrom(false, false, false, true),
-  outcome: constantFrom('opens', 'opens', 'click fails', 'pane fails'),
+  outcome: constantFrom(
+    'opens',
+    'opens',
+    'opens',
+    'click fails',
+    'click fails',
+    'pane fails',
+    'pane fails',
+    'signed out',
+  ),
   described: constantFrom(true, true, true, false),
 });
 
@@ -255,6 +264,7 @@ function expectedRun(pages: PlannedCard[][], limit: number) {
       if (kept.length >= limit || failures >= 5) break;
       if ((card.readable && card.known) || card.blockedOnCard) continue;
       opened.push(card);
+      if (card.outcome === 'signed out') return { kept, opened, signedOut: true, fails: false };
       if (card.outcome !== 'opens') {
         failures++;
         continue;
@@ -264,7 +274,12 @@ function expectedRun(pages: PlannedCard[][], limit: number) {
     }
     if (kept.length >= limit || failures >= 5) break;
   }
-  return { kept, opened, fails: kept.length > 0 && kept.every((card) => !card.described) };
+  return {
+    kept,
+    opened,
+    signedOut: false,
+    fails: kept.length > 0 && kept.every((card) => !card.described),
+  };
 }
 
 async function scrapePlan(pages: PlannedCard[][], limit: number) {
@@ -287,9 +302,16 @@ async function scrapePlan(pages: PlannedCard[][], limit: number) {
     current++;
     return true;
   });
+  let signedOut = false;
+  mocks.assertSignedIn.mockImplementation(async () => {
+    if (signedOut) throw new CliError('AUTH_REQUIRED', 'LinkedIn signed this session out.');
+  });
   mocks.clickJobCard.mockImplementation(async (_page: unknown, index: number) => {
     opened.push(cardAt(index));
-    if (cardAt(index).outcome === 'click fails') throw new Error('detached');
+    signedOut = cardAt(index).outcome === 'signed out';
+    if (cardAt(index).outcome !== 'opens' && cardAt(index).outcome !== 'pane fails') {
+      throw new Error('detached');
+    }
   });
   mocks.extractJobDetailsFromView.mockImplementation(async (_page: unknown, index: number) => {
     const card = cardAt(index);
@@ -324,13 +346,17 @@ async function scrapePlan(pages: PlannedCard[][], limit: number) {
 }
 
 describe('linkedin card processing properties', () => {
-  test('a run keeps the first openable cards up to the limit and gives up after five failures in a row', async () => {
+  test('a run keeps the first openable cards up to the limit, gives up after five failures in a row and ends at a sign-out', async () => {
     await forAll(searchPlan, async (plan) => {
       const pages = keyed(plan.pages);
       const expected = expectedRun(pages, plan.limit);
       const { result, opened } = await scrapePlan(pages, plan.limit);
 
       expect(opened.map((card) => card.key)).toEqual(expected.opened.map((card) => card.key));
+      if (expected.signedOut) {
+        expect(result.ok ? null : result.error).toMatchObject({ code: 'AUTH_REQUIRED' });
+        return;
+      }
       if (expected.fails) {
         expect(result.ok).toBe(false);
         return;
