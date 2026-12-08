@@ -46,7 +46,9 @@ The bounded SSE capture starts before the POST; curl exit 28 is its expected tim
 - `DELETE /api/results/index.json` is 404, since the index is not a run.
 - `--port`, `IS_DL_SERVE_PORT` and `[serve].port` take a whole number from 1 to 65535. Anything else exits 2 before binding.
 - Abort with no active scrape returns HTTP 409.
-- List fields take a JSON array or a comma-separated string. The search keys are `SEARCH_FIELDS` camelCased except `outDir`, plus `debug`, `excludeSeen`, `excludeApplied` and `excludeUnpaid`. API results always enter the run store. An unknown key or source is HTTP 400 with the reason. A body with no `sources` runs all four boards, so name them.
+- List fields take a JSON array or a comma-separated string. The search keys are `SEARCH_FIELDS` camelCased except `outDir` and `cdp`, plus `debug`, `excludeSeen`, `excludeApplied` and `excludeUnpaid`. API results always enter the run store. An unknown key, source or `unstopOpportunity` is HTTP 400 with the reason. A body with no `sources` runs all four boards, so name them.
+- JSON responses carry `Content-Type: application/json`, and every response, SSE and errors included, carries `Access-Control-Allow-Origin: *`.
+- Each `/api/results` entry is `{filename, meta, count}`. The AI-agent counts are `meta.aiAgentSummary`.
 - The body resolves over the server's config and `IS_DL_*` env, the way `search` flags do.
 - A failed search logs `SCRAPE FAILED: <reason>` on the SSE stream.
 - API state is process-global, so one verification session owns its API.

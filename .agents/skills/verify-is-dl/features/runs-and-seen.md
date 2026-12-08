@@ -9,7 +9,7 @@ Saved searches become immutable run JSON files with an index. A derived seen led
 - Remove a run and update the index.
 - Backfill and rebuild `seen.jsonl` from saved runs.
 - Page past known jobs with `search --exclude-seen`.
-- Normalize legacy runs whose `meta.sources` field is absent.
+- Normalize legacy runs. An absent `meta.sources` reads as `null`. Jobs saved before multi-source search, pay or AI-agent detection read with `source` set to the run's own board, `pay` unstated, empty `aiAgentSignals` and a null `locationConflict`, and the meta gains the `aiAgentSummary` and `paySummary` counted from them.
 
 ## How to get to it (user POV)
 

@@ -72,6 +72,7 @@ Run the first install from both `pwsh` and `powershell -ExecutionPolicy Restrict
 ## Gotchas
 
 - `config set` writes the user file even when a project or explicit config file supplies the current read values.
+- An unknown name in `sources` or `unstop-opportunity` is a config error wherever it appears: `config set` refuses to write it, and one already in a config file, top level or any profile, makes every command exit 6 until the file is fixed by hand or `--no-config` is passed.
 - `--no-config` skips files, but environment overrides still apply.
 - Every number, whether a flag, an `IS_DL_*` value or `config set`, is plain decimal such as `3` or `-1.5`. `0x10`, `1e3`, a leading space, an empty value and a decimal too long to be a finite number, such as a 1 followed by 400 zeros, are rejected: exit 2 for a flag, exit 6 for env and `config set`. Before that last case was rejected, `config set` wrote `inf` to the TOML.
 - Login and doctor check the `li_at` cookie, not whether LinkedIn still accepts it. A revoked cookie passes until a search meets LinkedIn's signed-out page, which deletes it. A login with the cookie returns `status: "existing"` without opening a browser. Without it, login opens the browser even when the file exists.
