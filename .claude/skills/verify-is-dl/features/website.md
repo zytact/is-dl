@@ -48,4 +48,4 @@ The before-and-after screenshots show the real clicks and resulting screens. The
 - `click-text` matches exact text, so target the query span rather than the entire row.
 - `Purge Record` opens a confirmation; `Purge` deletes the run. `EXPORT ALL` downloads the ZIP.
 - Source filters appear only when a run contains jobs from multiple boards.
-- Downloads use the browser's download directory. Record the browser artifact path when proving export.
+- Downloads use the browser's download directory. Record the browser artifact path when proving export. The launcher allows automatic downloads, so a second download from the same page, such as `EXPORT ALL` after `Download JSON`, lands there too instead of being blocked.

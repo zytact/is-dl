@@ -135,6 +135,7 @@ const [file,dir]=process.argv.slice(1);let prefs={};
 try{prefs=JSON.parse(readFileSync(file,"utf8"))}catch{}
 prefs.download={...prefs.download,default_directory:dir,prompt_for_download:false};
 prefs.savefile={...prefs.savefile,default_directory:dir};
+prefs.profile={...prefs.profile,default_content_setting_values:{...prefs.profile?.default_content_setting_values,automatic_downloads:1}};
 writeFileSync(file,JSON.stringify(prefs));
 ' "$profile/Default/Preferences" "$downloads"
 
