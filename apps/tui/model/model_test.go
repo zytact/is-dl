@@ -54,14 +54,14 @@ func TestTabNavigation_ShiftTab(t *testing.T) {
 func TestLogEventsMsg_ScrapingTrue(t *testing.T) {
 	m := newTestModel()
 	updated, _ := m.Update(LogEventsMsg{Events: []api.SSEEvent{{Type: "status", IsScraping: true}}})
-	if !updated.(Model).scrape.isScraping {
+	if !updated.(Model).scrape.status.active {
 		t.Errorf("expected isScraping=true after status event with IsScraping=true")
 	}
 }
 
 func TestLogEventsMsg_ScrapingFalse_TriggersRefresh(t *testing.T) {
 	m := newTestModel()
-	m.scrape.isScraping = true
+	m.scrape.status.active = true
 
 	_, cmd := m.Update(LogEventsMsg{Events: []api.SSEEvent{{Type: "status", IsScraping: false}}})
 	if cmd == nil {

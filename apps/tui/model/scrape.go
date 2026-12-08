@@ -26,8 +26,8 @@ type ScrapeModel struct {
 	groups  map[int]*checkboxes
 	choices map[int]*choice
 	// On or off per toggle field, keyed by its field id.
-	toggles    map[int]bool
-	isScraping bool
+	toggles map[int]bool
+	status  *scrapeStatus
 
 	inlineError string
 
@@ -107,7 +107,7 @@ func (c *choice) value() string {
 // The first option is "Any", the rest are years. Every board's ceiling shares them.
 var maxExperienceOptions = []string{"Any", "0", "1", "3", "5"}
 
-func NewScrape(client api.APIClient) *ScrapeModel {
+func NewScrape(client api.APIClient, status *scrapeStatus) *ScrapeModel {
 	inputs := make([]textinput.Model, 3)
 
 	keywords := textinput.New()
@@ -128,6 +128,7 @@ func NewScrape(client api.APIClient) *ScrapeModel {
 	model := &ScrapeModel{
 		client: client,
 		inputs: inputs,
+		status: status,
 		groups: map[int]*checkboxes{
 			scrapeSources: newCheckboxes([]string{"linkedin", "unstop", "ycombinator", "wellfound"}, 0, 1, 2, 3),
 			scrapeUnstopRoles: newCheckboxes([]string{
@@ -180,10 +181,6 @@ func (s *ScrapeModel) SetSize(width, height int) {
 	s.height = height
 
 	s.viewport.Height = max(height-3-2, 1)
-}
-
-func (s *ScrapeModel) SetScraping(active bool) {
-	s.isScraping = active
 }
 
 func (s *ScrapeModel) sourceEnabled(source string) bool {
@@ -318,7 +315,7 @@ func (s *ScrapeModel) Update(msg tea.Msg) (*ScrapeModel, tea.Cmd) {
 			}
 		case "enter":
 			if s.focusIndex == scrapeStartButton {
-				if s.isScraping {
+				if s.status.active {
 					return s, s.abortCmd()
 				}
 				return s, s.startCmd()
@@ -469,33 +466,33 @@ func (s *ScrapeModel) View() string {
 	f.field(scrapeLimit, fieldRow("Limit", s.inputs[scrapeLimit].View(), s.focusIndex == scrapeLimit))
 	f.write("\n")
 
-	group := func(id int, title string) {
+	checkboxesAt := func(id int, title string) {
 		f.group(id, title, s.groups[id], s.focusIndex == id)
 	}
-	choose := func(id int, label string) {
+	choiceAt := func(id int, label string) {
 		f.choice(id, label, s.choices[id], s.focusIndex == id)
 	}
 
-	group(scrapeSources, "Sources")
+	checkboxesAt(scrapeSources, "Sources")
 	if s.unstopEnabled() {
-		choose(scrapeUnstopOpportunity, "Unstop Opportunity")
-		group(scrapeUnstopRoles, "Unstop Roles")
+		choiceAt(scrapeUnstopOpportunity, "Unstop Opportunity")
+		checkboxesAt(scrapeUnstopRoles, "Unstop Roles")
 	}
 	if s.ycombinatorEnabled() {
-		group(scrapeYcombinatorRoles, "YC Roles")
-		choose(scrapeYcombinatorExperience, "YC Max Experience")
+		checkboxesAt(scrapeYcombinatorRoles, "YC Roles")
+		choiceAt(scrapeYcombinatorExperience, "YC Max Experience")
 	}
 	if s.wellfoundEnabled() {
-		group(scrapeWellfoundRoles, "Wellfound Roles")
-		choose(scrapeWellfoundExperience, "Wellfound Max Experience")
+		checkboxesAt(scrapeWellfoundRoles, "Wellfound Roles")
+		choiceAt(scrapeWellfoundExperience, "Wellfound Max Experience")
 	}
 	f.write("\n")
 
-	group(scrapeExperience, "Experience Level")
-	group(scrapeJobType, "Job Type")
+	checkboxesAt(scrapeExperience, "Experience Level")
+	checkboxesAt(scrapeJobType, "Job Type")
 	f.write("\n")
 
-	choose(scrapePostedWithin, "Posted Within")
+	choiceAt(scrapePostedWithin, "Posted Within")
 	for _, t := range toggleLabels {
 		if t.field == scrapeYcombinatorSkipUsOnly && !s.ycombinatorEnabled() {
 			continue
@@ -510,7 +507,7 @@ func (s *ScrapeModel) View() string {
 
 	label := "[ START SCAN ]"
 	btnStyle := ui.ButtonActive
-	if s.isScraping {
+	if s.status.active {
 		label = "[ ABORT ]"
 		btnStyle = ui.ButtonAbort
 	}

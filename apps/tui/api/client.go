@@ -151,19 +151,11 @@ func (c *Client) StartScrape(opts ScrapeOptions) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.send(http.MethodPost, "/api/scrape", bytes.NewReader(body), "request")
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	return c.call(http.MethodPost, "/api/scrape", bytes.NewReader(body), "request")
 }
 
 func (c *Client) AbortScrape() error {
-	resp, err := c.send(http.MethodPost, "/api/abort", nil, "request")
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	return c.call(http.MethodPost, "/api/abort", nil, "request")
 }
 
 func (c *Client) StreamLogs(ctx context.Context, out chan<- SSEEvent) error {
@@ -177,10 +169,10 @@ func (c *Client) StreamLogs(ctx context.Context, out chan<- SSEEvent) error {
 	if err != nil {
 		return err
 	}
-	if resp, err = checkStatus(resp, "logs stream"); err != nil {
+	defer resp.Body.Close()
+	if err := checkStatus(resp, "logs stream"); err != nil {
 		return err
 	}
-	defer resp.Body.Close()
 
 	out <- SSEEvent{Type: EventConnected}
 	scanner := bufio.NewScanner(resp.Body)
@@ -221,11 +213,7 @@ func (c *Client) GetResult(filename string) (*ResultFile, error) {
 }
 
 func (c *Client) DeleteResult(filename string) error {
-	resp, err := c.send(http.MethodDelete, "/api/results/"+url.PathEscape(filename), nil, "delete")
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	return c.call(http.MethodDelete, "/api/results/"+url.PathEscape(filename), nil, "delete")
 }
 
 func (c *Client) ExportZIP(destDir string) (string, error) {
@@ -273,14 +261,25 @@ func (c *Client) send(method, path string, body io.Reader, action string) (*http
 	if err != nil {
 		return nil, err
 	}
-	return checkStatus(resp, action)
+	if err := checkStatus(resp, action); err != nil {
+		resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
 }
 
-func checkStatus(resp *http.Response, action string) (*http.Response, error) {
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return resp, nil
+func (c *Client) call(method, path string, body io.Reader, action string) error {
+	resp, err := c.send(method, path, body, action)
+	if err != nil {
+		return err
 	}
-	defer resp.Body.Close()
+	return resp.Body.Close()
+}
+
+func checkStatus(resp *http.Response, action string) error {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
 	body, _ := io.ReadAll(resp.Body)
-	return nil, fmt.Errorf("%s failed: %s", action, string(body))
+	return fmt.Errorf("%s failed: %s", action, string(body))
 }

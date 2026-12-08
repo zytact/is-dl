@@ -22,7 +22,7 @@ type resultsView int
 const (
 	runListView resultsView = iota
 	runView
-	runDeleteView
+	runConfirmDeleteView
 	jobView
 )
 
@@ -193,7 +193,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		case "d":
 			if r.inRun() {
 				if r.detailFilename != "" {
-					r.view = runDeleteView
+					r.view = runConfirmDeleteView
 				}
 				return r, nil
 			}
@@ -203,7 +203,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			}
 			return r, nil
 		case "y":
-			if r.view == runDeleteView {
+			if r.view == runConfirmDeleteView {
 				filename := r.detailFilename
 				r.view = runView
 				r.deletingFilename = filename
@@ -218,7 +218,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 				return r, r.deleteFilenameCmd(filename)
 			}
 		case "n", "esc", "b":
-			if r.view == runDeleteView {
+			if r.view == runConfirmDeleteView {
 				r.view = runView
 				return r, nil
 			}
@@ -237,7 +237,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 				return r, nil
 			}
 		case "s":
-			if r.view == runView || r.view == runDeleteView {
+			if r.view == runView || r.view == runConfirmDeleteView {
 				r.cycleSourceFilter()
 				return r, nil
 			}
@@ -328,7 +328,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			r.view = runListView
 			r.detailResult = nil
 			r.detailFilename = ""
-		} else if r.view == runDeleteView {
+		} else if r.view == runConfirmDeleteView {
 			r.view = runView
 		}
 		r.deletingFilename = ""
@@ -375,7 +375,7 @@ func (r *ResultsModel) View() string {
 		)
 	} else if r.inRun() && r.detailResult != nil {
 		footer := ui.HelpText.Render("↑↓ navigate jobs   enter: view job   o: open URL   s: source filter   b/esc: back   d: delete")
-		if r.view == runDeleteView {
+		if r.view == runConfirmDeleteView {
 			footer = ui.WarningText.Render("Delete " + r.detailFilename + "? y/n")
 		}
 		if r.deletingFilename != "" {

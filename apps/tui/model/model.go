@@ -49,11 +49,12 @@ type Model struct {
 }
 
 func New(client api.APIClient) Model {
+	status := &scrapeStatus{}
 	return Model{
 		client:  client,
 		tab:     TabScrape,
-		scrape:  NewScrape(client),
-		logs:    NewLogs(),
+		scrape:  NewScrape(client, status),
+		logs:    NewLogs(status),
 		results: NewResults(client),
 	}
 }
@@ -91,11 +92,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.logs.ApplyEvents(msg.Events)
 		stopped := false
 		for _, evt := range msg.Events {
-			if evt.Type != api.EventStatus {
-				continue
+			if evt.Type == api.EventStatus {
+				stopped = !evt.IsScraping
 			}
-			m.scrape.SetScraping(evt.IsScraping)
-			stopped = !evt.IsScraping
 		}
 		if stopped {
 			return m, m.results.Refresh()

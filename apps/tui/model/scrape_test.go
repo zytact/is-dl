@@ -10,7 +10,7 @@ import (
 )
 
 func newTestScrape(c api.APIClient) *ScrapeModel {
-	return NewScrape(c)
+	return NewScrape(c, &scrapeStatus{})
 }
 
 func TestStartScrapeCmd_CallsClient(t *testing.T) {
