@@ -28,7 +28,10 @@ $T key Enter
 $T capture "$EV/tui-run-detail.txt"
 $T key Enter
 $T capture "$EV/tui-job-detail.txt"
+$T send l
+$T capture "$EV/tui-job-detail-next.txt"
 $T key b
+$T capture "$EV/tui-run-detail-after-back.txt"
 $T key b
 $T stop
 ```
@@ -56,7 +59,7 @@ kill "$relay"; wait "$relay"
 
 ### Proof
 
-The first capture shows the SCRAPE form. RESULTS displays a run also returned by `/api/results`. Enter opens its jobs, and the next Enter shows job detail with source, pay, URL, and position metadata, and `Apply URL` on a Y Combinator job. A TUI-originated search also shows its keywords in LOGS and writes the run file. After the relay restart, `SCRAPE FINISHED` appears as many times as before it, once per search the API holds.
+The first capture shows the SCRAPE form. RESULTS displays a run also returned by `/api/results`. Enter opens its jobs, and the next Enter shows job detail with source, pay, URL, and position metadata, and `Apply URL` on a Y Combinator job. `l` moves the detail to the next job, and `b` returns to the run with that job selected and described, so `tui-run-detail-after-back.txt` shows the `Job URL` from `tui-job-detail-next.txt`. A TUI-originated search also shows its keywords in LOGS and writes the run file. After the relay restart, `SCRAPE FINISHED` appears as many times as before it, once per search the API holds.
 
 ## Gotchas
 
@@ -69,4 +72,5 @@ The first capture shows the SCRAPE form. RESULTS displays a run also returned by
 - All four sources start selected. `Wellfound Roles` and `Wellfound Max Experience` exist only while `wellfound` is checked, and a search with no Wellfound role checked shows `select at least one Wellfound role`. `YC Roles`, `YC Max Experience` and the `YC Skip US-only` toggle exist only while `ycombinator` is checked, and a search with no YC role checked shows `select at least one Y Combinator role`.
 - The form is taller than the 40-row pane and scrolls with the focused field, so capture after moving focus to the field you want in the proof.
 - Export writes `results-export.zip` to `$IS_DL_VERIFY_DIR/tui-work/` because that is the TUI working directory.
+- The TUI asks the terminal for clicks and the wheel only, never bare pointer motion, so moving the mouse costs no redraw.
 - Key `q` exits the whole app from any screen. Use `b` or `Escape` to leave detail views.

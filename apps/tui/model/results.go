@@ -161,8 +161,7 @@ func (r *ResultsModel) applySourceFilter() {
 	}
 	innerW := r.innerWidth()
 	r.detailTable = buildJobsTable(r.visibleJobs, innerW)
-	r.selectedJobIndex = 0
-	r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, 0))
+	r.describeJob(0)
 }
 
 func (r *ResultsModel) cycleSourceFilter() {
@@ -229,6 +228,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			if r.view == jobView {
 				r.view = runView
 				r.detailTable.SetCursor(r.selectedJobIndex)
+				r.describeJob(r.selectedJobIndex)
 				return r, nil
 			}
 			if r.inRun() {
@@ -270,11 +270,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 				return r, cmd
 			}
 			if r.inRun() {
-				var cmd tea.Cmd
-				r.detailTable, cmd = r.detailTable.Update(msg)
-				r.selectedJobIndex = r.detailTable.Cursor()
-				r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, r.detailTable.Cursor()))
-				return r, cmd
+				return r, r.updateJobsTable(msg)
 			}
 		case "left", "h", "right", "l":
 			if r.view == jobView && r.detailResult != nil {
@@ -311,10 +307,9 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		r.detailResult = msg.result
 		r.detailFilename = msg.filename
 		r.sourceFilter = ""
-		r.applySourceFilter()
 		jobsH, descH := r.detailHeights()
 		r.detailViewport = viewport.New(r.innerWidth(), descH)
-		r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, 0))
+		r.applySourceFilter()
 		r.detailTable.SetHeight(jobsH)
 		return r, nil
 	case resultsErrMsg:
@@ -345,15 +340,25 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		return r, cmd
 	}
 	if r.inRun() {
-		var cmd tea.Cmd
-		r.detailTable, cmd = r.detailTable.Update(msg)
-		r.selectedJobIndex = r.detailTable.Cursor()
-		r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, r.detailTable.Cursor()))
-		return r, cmd
+		return r, r.updateJobsTable(msg)
 	}
 	var cmd tea.Cmd
 	r.table, cmd = r.table.Update(msg)
 	return r, cmd
+}
+
+func (r *ResultsModel) updateJobsTable(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	r.detailTable, cmd = r.detailTable.Update(msg)
+	if cursor := r.detailTable.Cursor(); cursor != r.selectedJobIndex {
+		r.describeJob(cursor)
+	}
+	return cmd
+}
+
+func (r *ResultsModel) describeJob(index int) {
+	r.selectedJobIndex = index
+	r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, index))
 }
 
 func (r *ResultsModel) View() string {

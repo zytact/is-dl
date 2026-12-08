@@ -23,7 +23,7 @@ func main() {
 
 	client := api.NewClient(apiURL)
 	m := model.New(client)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseAllMotion())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	logCh := make(chan api.SSEEvent, 128)

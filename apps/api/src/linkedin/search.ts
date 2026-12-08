@@ -1,7 +1,7 @@
-import { errors, type Page } from 'playwright';
+import { errors, type Locator, type Page } from 'playwright';
 import { CliError } from '../errors.ts';
 import { type ScrapeContext, debugShot } from './context.ts';
-import { DESCRIPTION_SELECTOR, linkedinJobId } from './job.ts';
+import { DESCRIPTION_SELECTOR, jobDescription, linkedinJobId, READ_TIMEOUT_MS } from './job.ts';
 
 /** LinkedIn keys every card with the job id, which is also how `cardJobId` reads it. */
 const CARD_KEY_PREFIX = 'job-card-component-ref-';
@@ -57,36 +57,38 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
 
   // An empty search is a valid answer, so it settles the wait as well as a card
   // does. So does the guest page, which no wait would ever turn into a job list.
-  await page
-    .locator(JOB_CARD_SELECTOR)
-    .or(page.getByText('No results found'))
-    .or(page.locator(SIGNED_OUT_SELECTOR))
-    .first()
-    .waitFor({ timeout: ctx.timeout })
-    .catch(async (error: unknown) => {
-      if (!(error instanceof errors.TimeoutError)) throw error;
-      // A redirect to the login form shows no guest button, only its URL.
-      await assertSignedIn(page);
-      throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
-    });
+  await Promise.race([
+    page
+      .locator(JOB_CARD_SELECTOR)
+      .or(page.getByText('No results found'))
+      .or(page.locator(SIGNED_OUT_SELECTOR))
+      .first()
+      .waitFor({ timeout: ctx.timeout }),
+    page.waitForURL((url) => SIGNED_OUT_PATH.test(url.pathname), {
+      timeout: ctx.timeout,
+      waitUntil: 'commit',
+    }),
+  ]).catch(async (error: unknown) => {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    // A redirect to the login form shows no guest button, only its URL.
+    await assertSignedIn(page);
+    throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
+  });
 
   await assertSignedIn(page);
 
-  const jobCards = await page.$$(JOB_CARD_SELECTOR);
+  const cards = page.locator(JOB_CARD_SELECTOR);
   return Promise.all(
-    jobCards.map(async (card) => ({
-      id: await cardJobId(card),
-      company: await cardCompany(card),
+    Array.from({ length: await cards.count() }, async (_, i) => ({
+      id: await cardJobId(cards.nth(i)),
+      company: await cardCompany(cards.nth(i)),
     })),
   );
 }
 
-/** Whatever `page.$$` hands back, without naming DOM types this project has no lib for. */
-type JobCard = Awaited<ReturnType<Page['$$']>>[number];
-
-async function cardJobId(card: JobCard): Promise<string | null> {
+async function cardJobId(card: Locator): Promise<string | null> {
   try {
-    const key = await card.getAttribute('componentkey');
+    const key = await card.getAttribute('componentkey', { timeout: READ_TIMEOUT_MS });
     return key?.startsWith(CARD_KEY_PREFIX) ? key.slice(CARD_KEY_PREFIX.length) || null : null;
   } catch {
     return null;
@@ -94,10 +96,10 @@ async function cardJobId(card: JobCard): Promise<string | null> {
 }
 
 /** A card has no hook for the company, only its place: the paragraph after the title. */
-async function cardCompany(card: JobCard): Promise<string | null> {
+async function cardCompany(card: Locator): Promise<string | null> {
   try {
-    const company = await card.$('p >> nth=1');
-    return (await company?.innerText())?.trim() || null;
+    const [company] = await card.locator('p').nth(1).allInnerTexts();
+    return company?.trim() || null;
   } catch {
     return null;
   }
@@ -150,7 +152,8 @@ async function waitForJobDetails(
     ctx.timeout,
   );
 
-  if (!settled) {
+  const shown = linkedinJobId(page.url());
+  if (!settled || !shown) {
     // The extractor decides: it reads whatever job the URL names and rejects
     // a pane with no title.
     if (ctx.debug) ctx.onLog(`Detail pane never settled on job ${expected ?? 'unknown'}`);
@@ -158,8 +161,8 @@ async function waitForJobDetails(
   }
 
   // The description loads last, so it is the sign the pane is complete.
-  await page
-    .waitForSelector(DESCRIPTION_SELECTOR, { timeout: ctx.timeout })
+  await jobDescription(page, shown)
+    .waitFor({ timeout: ctx.timeout })
     .catch((error: unknown) => {
       if (!(error instanceof errors.TimeoutError)) throw error;
       ctx.onLog(notShown('job description', DESCRIPTION_SELECTOR, ctx.timeout));
@@ -172,11 +175,11 @@ export async function clickJobCard(
   ctx: ScrapeContext,
   expectedJobId: string | null = null,
 ): Promise<void> {
-  const card = (await page.$$(JOB_CARD_SELECTOR))[index];
-  if (!card) throw new Error(`Job card at index ${index} not found`);
+  const cards = page.locator(JOB_CARD_SELECTOR);
+  if (index >= (await cards.count())) throw new Error(`Job card at index ${index} not found`);
 
   const before = linkedinJobId(page.url());
-  await card.click();
+  await cards.nth(index).click();
   await waitForJobDetails(page, expectedJobId, before, ctx);
 
   if (ctx.debug) ctx.onLog(`Clicked job card ${index + 1}`);
@@ -184,9 +187,9 @@ export async function clickJobCard(
 
 /** The id of the topmost card, which is what tells one results page from the next. */
 async function firstCardId(page: Page): Promise<string | null> {
+  const first = page.locator(JOB_CARD_SELECTOR).first();
   try {
-    const first = await page.$(JOB_CARD_SELECTOR);
-    return first ? await cardJobId(first) : null;
+    return (await first.count()) === 0 ? null : await cardJobId(first);
   } catch {
     return null;
   }
@@ -219,9 +222,9 @@ async function waitForNewResults(
 export async function goToNextPage(page: Page, ctx: ScrapeContext): Promise<boolean> {
   try {
     // LinkedIn swaps in a "-hidden" test id on the last page.
-    const nextButton = await page.$(NEXT_PAGE_SELECTOR);
+    const nextButton = page.locator(NEXT_PAGE_SELECTOR).first();
 
-    if (!nextButton) {
+    if ((await nextButton.count()) === 0) {
       if (ctx.debug) {
         ctx.onLog('No next page button found');
       }
@@ -229,7 +232,9 @@ export async function goToNextPage(page: Page, ctx: ScrapeContext): Promise<bool
     }
 
     // Check if button is disabled
-    const isDisabled = await nextButton.getAttribute('disabled');
+    const isDisabled = await nextButton.getAttribute('disabled', {
+      timeout: READ_TIMEOUT_MS,
+    });
     if (isDisabled !== null) {
       if (ctx.debug) {
         ctx.onLog('Next page button is disabled');

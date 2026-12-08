@@ -211,9 +211,17 @@ function normalizeRun(parsed: unknown): PersistedRun | null {
   };
 }
 
+function tryParseRun(text: string): PersistedRun | null {
+  try {
+    return normalizeRun(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
 async function tryReadRunFile(filePath: string): Promise<PersistedRun | null> {
   try {
-    return normalizeRun(JSON.parse(await readFile(filePath, 'utf-8')));
+    return tryParseRun(await readFile(filePath, 'utf-8'));
   } catch {
     return null;
   }
@@ -241,6 +249,47 @@ export async function readRun(paths: AppPaths, runId: string): Promise<Persisted
   const output = await tryReadRunFile(runFile(paths, runId));
   if (!output) throw new RunNotFoundError(runId);
   return output;
+}
+
+function mayHoldJob(raw: Buffer, jobId: string): boolean {
+  return (
+    raw.includes(JSON.stringify(jobId)) ||
+    raw.includes('\\u') ||
+    (jobId.includes('/') && raw.includes('\\/'))
+  );
+}
+
+async function readRunIfItMayHold(
+  paths: AppPaths,
+  runId: string,
+  jobId: string,
+): Promise<PersistedRun | null> {
+  const raw = await readFile(runFile(paths, runId)).catch(() => {
+    throw new RunNotFoundError(runId);
+  });
+  if (!mayHoldJob(raw, jobId)) return null;
+  const output = tryParseRun(raw.toString('utf-8'));
+  if (!output) throw new RunNotFoundError(runId);
+  return output;
+}
+
+const CONCURRENT_RUN_READS = 32;
+
+export async function readRunsThatMayHold(
+  paths: AppPaths,
+  runIds: readonly string[],
+  jobId: string,
+): Promise<{ runId: string; output: PersistedRun }[]> {
+  const outputs: (PersistedRun | null)[] = runIds.map(() => null);
+  const pending = runIds.entries();
+  const worker = async () => {
+    for (const [i, runId] of pending) outputs[i] = await readRunIfItMayHold(paths, runId, jobId);
+  };
+  await Promise.all(Array.from({ length: CONCURRENT_RUN_READS }, worker));
+  return runIds.flatMap((runId, i) => {
+    const output = outputs[i];
+    return output ? [{ runId, output }] : [];
+  });
 }
 
 export async function removeRun(paths: AppPaths, runId: string): Promise<string> {

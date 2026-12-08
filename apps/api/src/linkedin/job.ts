@@ -17,8 +17,16 @@ const titleSelector = (jobId: string) => `a[href*="/jobs/view/${jobId}/"]`;
 
 const TEXT_BOX_XPATH = '*[@data-testid="expandable-text-box"]';
 
+const ABOUT_THE_JOB_XPATH = 'h2[normalize-space()="About the job"]';
+
+const DESCRIPTION_XPATH = `${ABOUT_THE_JOB_XPATH}/ancestor::*[.//${TEXT_BOX_XPATH}][1]//${TEXT_BOX_XPATH}`;
+
 /** "About the company" has a text box too, so the heading picks the right one. */
-export const DESCRIPTION_SELECTOR = `xpath=//h2[normalize-space()="About the job"]/ancestor::*[.//${TEXT_BOX_XPATH}][1]//${TEXT_BOX_XPATH}`;
+export const DESCRIPTION_SELECTOR = `xpath=//${DESCRIPTION_XPATH}`;
+
+const PANE_XPATH = `xpath=ancestor::*[.//${ABOUT_THE_JOB_XPATH}][1]`;
+
+const PANE_DESCRIPTION_SELECTOR = `xpath=.//${DESCRIPTION_XPATH}`;
 
 const EXPAND_BUTTON_SELECTOR = '[data-testid="expandable-text-button"]';
 
@@ -38,7 +46,15 @@ const pillsXPath = (jobId: string) => {
 const COMPANY_SELECTOR = 'figure + p';
 
 /** Everything here reads a pane that has already loaded, so a miss should cost little. */
-const READ_TIMEOUT_MS = 1000;
+export const READ_TIMEOUT_MS = 1000;
+
+function jobTitle(page: Page, jobId: string): Locator {
+  return page.locator(titleSelector(jobId)).first();
+}
+
+export function jobDescription(page: Page, jobId: string): Locator {
+  return jobTitle(page, jobId).locator(PANE_XPATH).locator(PANE_DESCRIPTION_SELECTOR).first();
+}
 
 /** The job the detail pane is showing, which LinkedIn keeps in the URL. */
 export function linkedinJobId(currentUrl: string): string | null {
@@ -84,7 +100,7 @@ export async function extractJobDetailsFromView(
   const jobId = linkedinJobId(currentUrl);
   if (!jobId) throw new Error('The detail pane has no job id in its URL');
 
-  const title = page.locator(titleSelector(jobId)).first();
+  const title = jobTitle(page, jobId);
   const topCard = title.locator(TOP_CARD_XPATH);
 
   // A pane with no title never loaded. Returning it would save an empty
@@ -96,32 +112,25 @@ export async function extractJobDetailsFromView(
   }
 
   const company = topCard.locator(COMPANY_SELECTOR).first();
-  const companyName = await readText(company, ctx);
-  const companyUrl = await readIfPresent(
-    company.locator('a[href*="/company/"]').first(),
-    ctx,
-    (link) => link.getAttribute('href', { timeout: READ_TIMEOUT_MS }),
-  );
+  const descriptionBox = jobDescription(page, jobId);
+  const [companyName, companyUrl, meta, pillTexts, description, expandLabel, alumniCount] =
+    await Promise.all([
+      readText(company, ctx),
+      readHref(company.locator('a[href*="/company/"]').first(), ctx),
+      readText(topCard.locator('p').filter({ hasText: '·' }).first(), ctx),
+      topCard
+        .locator(pillsXPath(jobId))
+        .allInnerTexts()
+        .catch(() => []),
+      readText(descriptionBox, ctx),
+      readText(descriptionBox.locator(EXPAND_BUTTON_SELECTOR).last(), ctx),
+      readText(page.getByText(/alumni work here/i).first(), ctx),
+    ]);
 
-  const { locationText, postedAtText } = parseTopCardMeta(
-    await readText(topCard.locator('p').filter({ hasText: '·' }).first(), ctx),
-  );
-
-  const pills = (
-    await topCard
-      .locator(pillsXPath(jobId))
-      .allInnerTexts()
-      .catch(() => [])
-  )
-    .map((pill) => pill.trim())
-    .filter(Boolean);
+  const { locationText, postedAtText } = parseTopCardMeta(meta);
+  const pills = pillTexts.map((pill) => pill.trim()).filter(Boolean);
   const jobType = pills.join(' · ') || null;
-
-  const descriptionBox = page.locator(DESCRIPTION_SELECTOR).first();
-  const descriptionText = withoutExpandLabel(
-    await readText(descriptionBox, ctx),
-    await readText(descriptionBox.locator(EXPAND_BUTTON_SELECTOR).last(), ctx),
-  );
+  const descriptionText = withoutExpandLabel(description, expandLabel);
   const requirementsText = extractRequirements(descriptionText);
 
   return {
@@ -135,7 +144,7 @@ export async function extractJobDetailsFromView(
     postedAtText,
     postedAtIso: postedAtText ? parsePostedTime(postedAtText) : null,
     jobType,
-    alumniCount: await readText(page.getByText(/alumni work here/i).first(), ctx),
+    alumniCount,
     descriptionText,
     requirementsText,
     aiAgentSignals: detectAiAgentSignals({ title: titleText, requirementsText, descriptionText }),
@@ -149,23 +158,26 @@ export async function extractJobDetailsFromView(
   };
 }
 
-/** The visible text of the first match, or null when there is none. */
 function readText(locator: Locator, ctx: ScrapeContext): Promise<string | null> {
-  return readIfPresent(
+  return readOrNull(
     locator,
     ctx,
-    async (match) => (await match.innerText({ timeout: READ_TIMEOUT_MS })).trim() || null,
+    async (match) => (await match.allInnerTexts())[0]?.trim() || null,
   );
 }
 
-/** What `read` makes of the match, or null when nothing matches or the read fails. */
-async function readIfPresent(
+function readHref(link: Locator, ctx: ScrapeContext): Promise<string | null> {
+  return readOrNull(link, ctx, async (match) =>
+    (await match.count()) === 0 ? null : match.getAttribute('href', { timeout: READ_TIMEOUT_MS }),
+  );
+}
+
+async function readOrNull(
   locator: Locator,
   ctx: ScrapeContext,
   read: (match: Locator) => Promise<string | null>,
 ): Promise<string | null> {
   try {
-    if ((await locator.count()) === 0) return null;
     return await read(locator);
   } catch (error) {
     if (ctx.debug) ctx.onLog(`Error reading ${String(locator)}: ${String(error)}`);
