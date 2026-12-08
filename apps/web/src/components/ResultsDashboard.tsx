@@ -1,30 +1,13 @@
 import { AlertTriangle, Database, Download, FileJson, Sparkles, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
-import { SOURCE_LABELS, type SourceRun } from '../types';
+import { deleteRun, downloadFrom } from '../api';
+import { type RunListEntry, SOURCE_LABELS, type SourceRun } from '../types';
 import { ResultsInspector } from './ResultsInspector';
-
-interface ApiFileEntry {
-  filename: string;
-  meta?: {
-    location?: string;
-    scrapedAt?: string;
-    query?: string;
-    sources?: SourceRun[];
-  };
-  count: number;
-  aiAgentSummary?: {
-    detectedCount: number;
-    highCount: number;
-    mediumCount: number;
-    lowCount: number;
-  };
-}
 
 interface ResultEntry {
   id: string;
   title: string;
-  company: string;
   location: string;
   date: string;
   link: string;
@@ -47,18 +30,17 @@ export function ResultsDashboard() {
   const fetchResults = useCallback(async () => {
     try {
       const res = await fetch('/api/results');
-      const data = (await res.json()) as { results?: ApiFileEntry[] };
-      const parsed = (data.results || []).map((file) => ({
-        id: file.filename,
-        title: file.meta?.query || file.filename,
-        company: 'Multiple Targets',
-        location: file.meta?.location || 'Any Region',
-        date: file.meta?.scrapedAt ? new Date(file.meta.scrapedAt).toLocaleDateString() : 'Unknown',
-        link: `/api/results/${file.filename}`,
-        count: file.count,
-        filename: file.filename,
-        hasAiAgentSignals: (file.aiAgentSummary?.detectedCount || 0) > 0,
-        skippedSources: (file.meta?.sources || []).filter((run) => run.status === 'failed'),
+      const data = (await res.json()) as { results: RunListEntry[] };
+      const parsed = data.results.map(({ filename, meta, count }) => ({
+        id: filename,
+        title: meta.query || filename,
+        location: meta.location || 'Any Region',
+        date: meta.scrapedAt ? new Date(meta.scrapedAt).toLocaleDateString() : 'Unknown',
+        link: `/api/results/${filename}`,
+        count,
+        filename,
+        hasAiAgentSignals: meta.aiAgentSummary.detectedCount > 0,
+        skippedSources: (meta.sources ?? []).filter((run) => run.status === 'failed'),
       }));
       setResults(parsed);
     } catch (err) {
@@ -81,13 +63,7 @@ export function ResultsDashboard() {
     setIsDeleting(filename);
     setDeleteError(null);
     try {
-      const res = await fetch(`/api/results/${filename}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const message = await res.text();
-        throw new Error(message || 'Failed to delete');
-      }
+      await deleteRun(filename);
       setResults((prev) => prev.filter((r) => r.filename !== filename));
       setConfirmDelete(null);
       if (selectedFile === filename) {
@@ -106,43 +82,18 @@ export function ResultsDashboard() {
     setConfirmDelete(null);
   };
 
-  const handleDownloadSingle = async (e: React.MouseEvent, filename: string) => {
+  const handleDownloadSingle = (e: React.MouseEvent, filename: string) => {
     e.stopPropagation();
-    try {
-      const res = await fetch(`/api/results/${filename}`);
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('Failed to download', err);
-    }
+    downloadFrom(`/api/results/${filename}`, filename).catch((err: unknown) =>
+      console.error('Failed to download', err),
+    );
   };
 
   const handleExportAll = async () => {
     setExporting(true);
     setExportError(null);
     try {
-      const res = await fetch('/api/results/export');
-      if (!res.ok) {
-        const message = await res.text();
-        throw new Error(message || 'Export failed');
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'results-export.zip';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      await downloadFrom('/api/results/export', 'results-export.zip');
     } catch (err) {
       console.error('Failed to export results', err);
       setExportError('Export failed. Check API logs or refresh.');

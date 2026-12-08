@@ -3,13 +3,17 @@
  * presentation of those contracts lives here.
  */
 export {
+  type AiAgentConfidence,
+  type AiAgentSignals,
   isJobSource,
   JOB_SOURCES,
+  type JobListing,
   type JobSource,
   type PayAmount,
   type PayInfo,
-  type PayKind,
-  type PayPeriod,
+  type PersistedMeta,
+  type PersistedRun,
+  type RunListEntry,
   type SourceRun,
   UNSTOP_OPPORTUNITIES,
   type UnstopOpportunity,

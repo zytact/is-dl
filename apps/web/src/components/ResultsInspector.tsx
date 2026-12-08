@@ -18,75 +18,24 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
+import { deleteRun, downloadFrom } from '../api';
 import {
+  type AiAgentConfidence,
+  type AiAgentSignals,
   isJobSource,
+  type JobListing,
   type JobSource,
   type PayAmount,
   type PayInfo,
+  type PersistedMeta,
+  type PersistedRun,
   SOURCE_LABELS,
   type SourceRun,
 } from '../types';
 
-type AiAgentConfidence = 'high' | 'medium' | 'low';
-type AiAgentRequirementStrength = 'required' | 'preferred' | 'mentioned';
-type AiAgentSignalCategory =
-  | 'tool'
-  | 'agentic_workflow'
-  | 'llm_dev_workflow'
-  | 'prompting_for_code'
-  | 'generic_ai_tooling';
 type AiAgentFilter = 'all' | 'matches' | AiAgentConfidence;
 
-interface AiAgentSnippet {
-  source: 'title' | 'requirements' | 'description';
-  text: string;
-}
-
-interface AiAgentSignals {
-  detected: boolean;
-  confidence: AiAgentConfidence | null;
-  requirementStrength: AiAgentRequirementStrength | null;
-  tools: string[];
-  categories: AiAgentSignalCategory[];
-  snippets: AiAgentSnippet[];
-}
-
 type SourceFilter = 'all' | JobSource;
-
-interface Job {
-  source?: JobSource;
-  pay?: PayInfo;
-  jobId: string | null;
-  jobUrl: string;
-  applyUrl?: string;
-  title: string | null;
-  companyName: string | null;
-  companyUrl: string | null;
-  locationText: string | null;
-  postedAtText: string | null;
-  postedAtIso: string | null;
-  jobType: string | null;
-  alumniCount: string | null;
-  descriptionText: string | null;
-  requirementsText: string | null;
-  aiAgentSignals?: AiAgentSignals;
-}
-
-interface Meta {
-  query?: string;
-  location?: string;
-  filters?: Record<string, unknown>;
-  scrapedAt?: string;
-  source?: string;
-  /** Absent or null on runs recorded before multi-source search. */
-  sources?: SourceRun[] | null;
-  count?: number;
-}
-
-interface ResultsData {
-  meta: Meta;
-  jobs: Job[];
-}
 
 interface ResultsInspectorProps {
   filename: string;
@@ -95,10 +44,10 @@ interface ResultsInspectorProps {
 }
 
 export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspectorProps) {
-  const [data, setData] = useState<ResultsData | null>(null);
+  const [data, setData] = useState<PersistedRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [selectedJob, setSelectedJob] = useState<JobListing | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -113,14 +62,8 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
         if (!res.ok) throw new Error('Failed to fetch data payload');
         return res.json();
       })
-      .then((json: ResultsData) => {
+      .then((json: PersistedRun) => {
         setData(json);
-        if (json.jobs && json.jobs.length > 0) {
-          const firstJob = json.jobs[0];
-          if (firstJob) {
-            setSelectedJob(firstJob);
-          }
-        }
         setLoading(false);
       })
       .catch((err) => {
@@ -129,26 +72,18 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
       });
   }, [filename]);
 
-  const jobs = useMemo(() => data?.jobs || [], [data]);
-  const fallbackSource = useMemo(() => legacyFallbackSource(data?.meta), [data]);
-  const sourceRuns = useMemo(
-    () => readSourceRuns(data?.meta, jobs, fallbackSource),
-    [data, jobs, fallbackSource],
-  );
-  const sourceFilters = useMemo(
-    () => buildSourceFilters(jobs, fallbackSource),
-    [jobs, fallbackSource],
-  );
+  const jobs = useMemo(() => data?.jobs ?? [], [data]);
+  const sourceRuns = useMemo(() => (data ? readSourceRuns(data.meta, jobs) : []), [data, jobs]);
+  const sourceFilters = useMemo(() => buildSourceFilters(jobs), [jobs]);
   const filteredJobs = useMemo(
     () =>
       jobs.filter((job) => {
-        if (sourceFilter !== 'all' && sourceOf(job, fallbackSource) !== sourceFilter) return false;
-        const signals = normalizeAiAgentSignals(job.aiAgentSignals);
+        if (sourceFilter !== 'all' && job.source !== sourceFilter) return false;
         if (aiAgentFilter === 'all') return true;
-        if (aiAgentFilter === 'matches') return signals.detected;
-        return signals.confidence === aiAgentFilter;
+        if (aiAgentFilter === 'matches') return job.aiAgentSignals.detected;
+        return job.aiAgentSignals.confidence === aiAgentFilter;
       }),
-    [jobs, aiAgentFilter, sourceFilter, fallbackSource],
+    [jobs, aiAgentFilter, sourceFilter],
   );
 
   useEffect(() => {
@@ -190,13 +125,7 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const res = await fetch(`/api/results/${filename}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const message = await res.text();
-        throw new Error(message || 'Failed to delete');
-      }
+      await deleteRun(filename);
       setConfirmDelete(false);
       onDeleted();
     } catch (err) {
@@ -207,28 +136,13 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
     }
   };
 
-  const handleDownload = async () => {
-    try {
-      const res = await fetch(`/api/results/${filename}`);
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('Failed to download', err);
-    }
-  };
+  const handleDownload = () =>
+    downloadFrom(`/api/results/${filename}`, filename).catch((err: unknown) =>
+      console.error('Failed to download', err),
+    );
 
   const { meta } = data;
-  const aiMatchCount = jobs.filter(
-    (job) => normalizeAiAgentSignals(job.aiAgentSignals).detected,
-  ).length;
+  const aiMatchCount = jobs.filter((job) => job.aiAgentSignals.detected).length;
 
   return (
     <motion.div
@@ -437,7 +351,7 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
           </div>
           <div className="flex-1 overflow-y-auto min-h-0 scrollbar-cyber p-2 flex flex-col gap-2">
             {filteredJobs.map((job, idx) => {
-              const signals = normalizeAiAgentSignals(job.aiAgentSignals);
+              const signals = job.aiAgentSignals;
               const isActive = selectedJob === job;
               return (
                 <button
@@ -452,7 +366,7 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
                 >
                   <div className="flex justify-between items-start mb-2">
                     <span className="text-[10px] uppercase tracking-widest border border-brand-border bg-brand-dark px-1 text-brand-muted">
-                      {label(sourceOf(job, fallbackSource))}
+                      {SOURCE_LABELS[job.source]}
                     </span>
                     <span className="text-[10px] text-brand-ok">
                       {job.postedAtText || 'UNKNOWN'}
@@ -562,7 +476,7 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
                     <span className="text-brand-border">|</span>
                     <div className="flex items-center gap-2 text-brand-muted">
                       <Server className="w-4 h-4" />
-                      {label(sourceOf(selectedJob, fallbackSource))}
+                      {SOURCE_LABELS[selectedJob.source]}
                     </div>
                   </div>
 
@@ -595,12 +509,10 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
 
                 {/* Detail Content */}
                 <div className="p-8 flex flex-col gap-8 font-mono text-sm leading-relaxed shrink-0">
-                  {selectedJob.pay && <PayPanel pay={selectedJob.pay} />}
+                  <PayPanel pay={selectedJob.pay} />
 
-                  {normalizeAiAgentSignals(selectedJob.aiAgentSignals).detected && (
-                    <AiAgentSignalsPanel
-                      signals={normalizeAiAgentSignals(selectedJob.aiAgentSignals)}
-                    />
+                  {selectedJob.aiAgentSignals.detected && (
+                    <AiAgentSignalsPanel signals={selectedJob.aiAgentSignals} />
                   )}
 
                   {selectedJob.descriptionText && (
@@ -756,67 +668,24 @@ function SignalLine({ label, values }: { label: string; values: string[] }) {
   );
 }
 
-function normalizeAiAgentSignals(signals: AiAgentSignals | undefined): AiAgentSignals {
-  return (
-    signals || {
-      detected: false,
-      confidence: null,
-      requirementStrength: null,
-      tools: [],
-      categories: [],
-      snippets: [],
-    }
-  );
-}
-
-/** Runs recorded before multi-source search only have the comma-joined name. */
-function legacySourceNames(meta: Meta | undefined): JobSource[] {
-  return (meta?.source || '')
+/** Runs recorded before per-source outcomes only have the comma-joined source names. */
+function readSourceRuns(meta: PersistedMeta, jobs: JobListing[]): SourceRun[] {
+  if (meta.sources?.length) return meta.sources;
+  return meta.source
     .split(',')
     .map((name) => name.trim())
-    .filter(isJobSource);
+    .filter(isJobSource)
+    .map((source) => ({
+      source,
+      status: 'ok' as const,
+      count: jobs.filter((job) => job.source === source).length,
+      error: null,
+    }));
 }
 
-/**
- * Legacy job records carry no `source`. Every job in a run that names one
- * source belongs to it; a legacy merged run cannot be split up after the fact.
- */
-function legacyFallbackSource(meta: Meta | undefined): JobSource | null {
-  const names = legacySourceNames(meta);
-  return names.length === 1 ? names[0]! : null;
-}
-
-function sourceOf(job: Job, fallback: JobSource | null): JobSource | null {
-  return job.source ?? fallback;
-}
-
-function label(source: JobSource | null): string {
-  return source ? SOURCE_LABELS[source] : 'Unknown source';
-}
-
-function readSourceRuns(
-  meta: Meta | undefined,
-  jobs: Job[],
-  fallback: JobSource | null,
-): SourceRun[] {
-  if (meta?.sources?.length) return meta.sources;
-  return legacySourceNames(meta).map((source) => ({
-    source,
-    status: 'ok' as const,
-    count: jobs.filter((job) => sourceOf(job, fallback) === source).length,
-    error: null,
-  }));
-}
-
-function buildSourceFilters(
-  jobs: Job[],
-  fallback: JobSource | null,
-): Array<{ source: JobSource; count: number }> {
+function buildSourceFilters(jobs: JobListing[]): Array<{ source: JobSource; count: number }> {
   const counts = new Map<JobSource, number>();
-  for (const job of jobs) {
-    const source = sourceOf(job, fallback);
-    if (source) counts.set(source, (counts.get(source) ?? 0) + 1);
-  }
+  for (const job of jobs) counts.set(job.source, (counts.get(job.source) ?? 0) + 1);
   return [...counts].map(([source, count]) => ({ source, count }));
 }
 
@@ -835,7 +704,7 @@ function payBadgeClass(kind: PayInfo['kind']): string {
   return 'border-brand-border bg-brand-dark text-brand-muted';
 }
 
-function getJobKey(job: Job): string {
+function getJobKey(job: JobListing): string {
   return job.jobId || job.jobUrl || `${job.title || 'job'}:${job.companyName || ''}`;
 }
 

@@ -10,7 +10,7 @@ interface TerminalLogsProps {
 const LogRow = memo(function LogRow({ line }: { line: LogLine }) {
   const isError =
     line.text.includes('Error') || line.text.includes('Failed') || line.text.includes('ABORTED');
-  const isSuccess = line.text.includes('complete') || line.text.includes('Successfully');
+  const isSuccess = line.text.includes('Successfully');
 
   return (
     <div
@@ -42,9 +42,7 @@ export function TerminalLogs({ logs, isScraping }: TerminalLogsProps) {
 
       <div className="flex justify-between items-center bg-brand-dark border-b border-brand-border px-3 py-1">
         <span className="text-xs text-brand-cyan font-bold tracking-widest uppercase">STDOUT</span>
-        <span className="text-[10px] text-brand-muted uppercase">
-          TTY1 {/* NODE_ENV=production */}
-        </span>
+        <span className="text-[10px] text-brand-muted uppercase">TTY1</span>
       </div>
 
       <div
