@@ -17,28 +17,33 @@ import (
 // on each new message.
 const maxLogLines = 2000
 
-type LogsModel struct {
-	width          int
-	height         int
-	viewport       viewport.Model
-	statusScraping bool
-	lastKeywords   string
-	lines          []string
+type scrapeStatus struct {
+	active bool
 }
 
-func NewLogs() *LogsModel {
+type LogsModel struct {
+	width        int
+	height       int
+	viewport     viewport.Model
+	status       *scrapeStatus
+	lastKeywords string
+	lines        []string
+}
+
+func NewLogs(status *scrapeStatus) *LogsModel {
 	vp := viewport.New(0, 0)
 	vp.YPosition = 0
 	return &LogsModel{
 		viewport: vp,
+		status:   status,
 	}
 }
 
 func (l *LogsModel) SetSize(width, height int) {
 	l.width = width
 	l.height = height
-	l.viewport.Width = maxInt(0, width-4)
-	l.viewport.Height = maxInt(0, height-8)
+	l.viewport.Width = max(0, width-4)
+	l.viewport.Height = max(0, height-8)
 }
 
 func (l *LogsModel) SetContext(keywords, location string) {
@@ -60,7 +65,7 @@ func (l *LogsModel) ApplyEvents(events []api.SSEEvent) {
 			l.lines = l.lines[:0]
 			logged = true
 		case api.EventStatus:
-			l.statusScraping = evt.IsScraping
+			l.status.active = evt.IsScraping
 		case api.EventLog:
 			l.lines = append(l.lines, evt.Message)
 			logged = true
@@ -98,7 +103,7 @@ func (l *LogsModel) Update(msg tea.Msg) (*LogsModel, tea.Cmd) {
 func (l *LogsModel) View() string {
 	statusText := "IDLE"
 	statusStyle := ui.StatusIdle
-	if l.statusScraping {
+	if l.status.active {
 		statusText = "ACTIVE SCAN"
 		statusStyle = ui.StatusActive
 	}

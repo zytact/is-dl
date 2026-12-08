@@ -11,7 +11,7 @@ import (
 )
 
 func TestLogsKeepsOnlyTheMostRecentLines(t *testing.T) {
-	logs := NewLogs()
+	logs := NewLogs(&scrapeStatus{})
 	logs.SetSize(80, 24)
 
 	for i := range maxLogLines + 500 {
@@ -30,7 +30,7 @@ func TestLogsKeepsOnlyTheMostRecentLines(t *testing.T) {
 }
 
 func TestLogsAppliesAWholeBatch(t *testing.T) {
-	logs := NewLogs()
+	logs := NewLogs(&scrapeStatus{})
 	logs.SetSize(80, 24)
 
 	logs.ApplyEvents([]api.SSEEvent{
@@ -42,13 +42,13 @@ func TestLogsAppliesAWholeBatch(t *testing.T) {
 	if len(logs.lines) != 2 {
 		t.Fatalf("kept %d lines, want 2", len(logs.lines))
 	}
-	if !logs.statusScraping {
+	if !logs.status.active {
 		t.Fatal("status event in the batch was not applied")
 	}
 }
 
 func TestLogsReplaceTheConsoleWhenTheStreamReconnects(t *testing.T) {
-	logs := NewLogs()
+	logs := NewLogs(&scrapeStatus{})
 	logs.SetSize(80, 24)
 
 	logs.ApplyEvents([]api.SSEEvent{{Type: api.EventConnected}, {Type: "log", Message: "first"}})
@@ -66,12 +66,12 @@ type consoleState struct {
 }
 
 func replayConsole(batches [][]api.SSEEvent) consoleState {
-	logs := NewLogs()
+	logs := NewLogs(&scrapeStatus{})
 	logs.SetSize(80, 24)
 	for _, batch := range batches {
 		logs.ApplyEvents(batch)
 	}
-	return consoleState{lines: logs.lines, scraping: logs.statusScraping, view: logs.viewport.View()}
+	return consoleState{lines: logs.lines, scraping: logs.status.active, view: logs.viewport.View()}
 }
 
 func expectedConsole(batches [][]api.SSEEvent) consoleState {
@@ -88,7 +88,7 @@ func expectedConsole(batches [][]api.SSEEvent) consoleState {
 		}
 	}
 	want.lines = keepLast(want.lines)
-	shown := NewLogs()
+	shown := NewLogs(&scrapeStatus{})
 	shown.SetSize(80, 24)
 	if rendered {
 		shown.viewport.SetContent(strings.Join(want.lines, "\n"))
