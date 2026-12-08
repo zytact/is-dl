@@ -61,6 +61,7 @@ The first capture shows the SCRAPE form. RESULTS displays a run also returned by
 ## Gotchas
 
 - `tui.sh send` types literal text. `tui.sh key` sends one tmux key such as `Tab`, `BTab`, `Space`, or `Enter`.
+- The TUI redraws after the key is handled, so a `capture` taken straight after `key` or `send` can still show the previous screen. Wait about a second before a capture that has to show the new one.
 - The TUI talks to `--api`, else `IS_DL_API_URL`, else `http://localhost:3000`. `tui.sh` passes the session's API.
 - Keys `1`, `2` and `3` switch screens and `q` quits even while a text field has focus, so none of them can be typed. A limit can only use the digits 0 and 4 to 9, and an emptied Limit field means 50.
 - Starting a search moves to LOGS automatically. A search started through the API does not, so press `2`.
