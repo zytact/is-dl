@@ -46,7 +46,15 @@ const pillsXPath = (jobId: string) => {
 const COMPANY_SELECTOR = 'figure + p';
 
 /** Everything here reads a pane that has already loaded, so a miss should cost little. */
-const READ_TIMEOUT_MS = 1000;
+export const READ_TIMEOUT_MS = 1000;
+
+function jobTitle(page: Page, jobId: string): Locator {
+  return page.locator(titleSelector(jobId)).first();
+}
+
+export function jobDescription(page: Page, jobId: string): Locator {
+  return jobTitle(page, jobId).locator(PANE_XPATH).locator(PANE_DESCRIPTION_SELECTOR).first();
+}
 
 /** The job the detail pane is showing, which LinkedIn keeps in the URL. */
 export function linkedinJobId(currentUrl: string): string | null {
@@ -92,7 +100,7 @@ export async function extractJobDetailsFromView(
   const jobId = linkedinJobId(currentUrl);
   if (!jobId) throw new Error('The detail pane has no job id in its URL');
 
-  const title = page.locator(titleSelector(jobId)).first();
+  const title = jobTitle(page, jobId);
   const topCard = title.locator(TOP_CARD_XPATH);
 
   // A pane with no title never loaded. Returning it would save an empty
@@ -104,7 +112,7 @@ export async function extractJobDetailsFromView(
   }
 
   const company = topCard.locator(COMPANY_SELECTOR).first();
-  const descriptionBox = title.locator(PANE_XPATH).locator(PANE_DESCRIPTION_SELECTOR).first();
+  const descriptionBox = jobDescription(page, jobId);
   const [companyName, companyUrl, meta, pillTexts, description, expandLabel, alumniCount] =
     await Promise.all([
       readText(company, ctx),
@@ -151,22 +159,26 @@ export async function extractJobDetailsFromView(
 }
 
 function readText(locator: Locator, ctx: ScrapeContext): Promise<string | null> {
-  return readOrNull(locator, ctx, async () => (await locator.allInnerTexts())[0]?.trim() || null);
+  return readOrNull(
+    locator,
+    ctx,
+    async (match) => (await match.allInnerTexts())[0]?.trim() || null,
+  );
 }
 
 function readHref(link: Locator, ctx: ScrapeContext): Promise<string | null> {
-  return readOrNull(link, ctx, async () =>
-    (await link.count()) === 0 ? null : link.getAttribute('href', { timeout: READ_TIMEOUT_MS }),
+  return readOrNull(link, ctx, async (match) =>
+    (await match.count()) === 0 ? null : match.getAttribute('href', { timeout: READ_TIMEOUT_MS }),
   );
 }
 
 async function readOrNull(
   locator: Locator,
   ctx: ScrapeContext,
-  read: () => Promise<string | null>,
+  read: (match: Locator) => Promise<string | null>,
 ): Promise<string | null> {
   try {
-    return await read();
+    return await read(locator);
   } catch (error) {
     if (ctx.debug) ctx.onLog(`Error reading ${String(locator)}: ${String(error)}`);
     return null;

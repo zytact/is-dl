@@ -1,7 +1,7 @@
 import { errors, type Locator, type Page } from 'playwright';
 import { CliError } from '../errors.ts';
 import { type ScrapeContext, debugShot } from './context.ts';
-import { DESCRIPTION_SELECTOR, linkedinJobId } from './job.ts';
+import { DESCRIPTION_SELECTOR, jobDescription, linkedinJobId, READ_TIMEOUT_MS } from './job.ts';
 
 /** LinkedIn keys every card with the job id, which is also how `cardJobId` reads it. */
 const CARD_KEY_PREFIX = 'job-card-component-ref-';
@@ -57,18 +57,23 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
 
   // An empty search is a valid answer, so it settles the wait as well as a card
   // does. So does the guest page, which no wait would ever turn into a job list.
-  await page
-    .locator(JOB_CARD_SELECTOR)
-    .or(page.getByText('No results found'))
-    .or(page.locator(SIGNED_OUT_SELECTOR))
-    .first()
-    .waitFor({ timeout: ctx.timeout })
-    .catch(async (error: unknown) => {
-      if (!(error instanceof errors.TimeoutError)) throw error;
-      // A redirect to the login form shows no guest button, only its URL.
-      await assertSignedIn(page);
-      throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
-    });
+  await Promise.race([
+    page
+      .locator(JOB_CARD_SELECTOR)
+      .or(page.getByText('No results found'))
+      .or(page.locator(SIGNED_OUT_SELECTOR))
+      .first()
+      .waitFor({ timeout: ctx.timeout }),
+    page.waitForURL((url) => SIGNED_OUT_PATH.test(url.pathname), {
+      timeout: ctx.timeout,
+      waitUntil: 'commit',
+    }),
+  ]).catch(async (error: unknown) => {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    // A redirect to the login form shows no guest button, only its URL.
+    await assertSignedIn(page);
+    throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
+  });
 
   await assertSignedIn(page);
 
@@ -80,8 +85,6 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
     })),
   );
 }
-
-const READ_TIMEOUT_MS = 1000;
 
 async function cardJobId(card: Locator): Promise<string | null> {
   try {
@@ -149,7 +152,8 @@ async function waitForJobDetails(
     ctx.timeout,
   );
 
-  if (!settled) {
+  const shown = linkedinJobId(page.url());
+  if (!settled || !shown) {
     // The extractor decides: it reads whatever job the URL names and rejects
     // a pane with no title.
     if (ctx.debug) ctx.onLog(`Detail pane never settled on job ${expected ?? 'unknown'}`);
@@ -157,8 +161,8 @@ async function waitForJobDetails(
   }
 
   // The description loads last, so it is the sign the pane is complete.
-  await page
-    .waitForSelector(DESCRIPTION_SELECTOR, { timeout: ctx.timeout })
+  await jobDescription(page, shown)
+    .waitFor({ timeout: ctx.timeout })
     .catch((error: unknown) => {
       if (!(error instanceof errors.TimeoutError)) throw error;
       ctx.onLog(notShown('job description', DESCRIPTION_SELECTOR, ctx.timeout));
