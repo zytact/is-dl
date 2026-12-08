@@ -1,9 +1,10 @@
+import { boardFormatError, finiteNumber, isRecord } from '../parse.ts';
 import type { UnstopOptions } from '../types.ts';
 
-export const UNSTOP_SEARCH_URL = 'https://unstop.com/api/public/opportunity/search-result';
+const UNSTOP_SEARCH_URL = 'https://unstop.com/api/public/opportunity/search-result';
 
 /** Above 100 the endpoint silently drops rows. */
-export const MAX_PER_PAGE = 100;
+const MAX_PER_PAGE = 100;
 
 export interface UnstopJobDetail {
   min_salary?: number | null;
@@ -48,17 +49,27 @@ export interface UnstopPage {
   total: number;
 }
 
-interface RawResponse {
-  data?: {
-    data?: unknown;
-    current_page?: unknown;
-    last_page?: unknown;
-    total?: unknown;
-  };
+function absentOr(value: unknown, check: (present: unknown) => boolean): boolean {
+  return value === undefined || value === null || check(value);
 }
 
-function count(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+const isString = (value: unknown) => typeof value === 'string';
+
+const isRecordList = (value: unknown) => Array.isArray(value) && value.every(isRecord);
+
+function isUnstopItem(value: unknown): value is UnstopItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'number' &&
+    typeof value.title === 'string' &&
+    [value.details, value.seo_url, value.public_url, value.approved_date, value.updated_at].every(
+      (field) => absentOr(field, isString),
+    ) &&
+    absentOr(value.jobDetail, isRecord) &&
+    absentOr(value.organisation, isRecord) &&
+    absentOr(value.locations, isRecordList) &&
+    absentOr(value.required_skills, isRecordList)
+  );
 }
 
 export function buildSearchUrl(options: UnstopOptions, page: number): string {
@@ -73,14 +84,20 @@ export function buildSearchUrl(options: UnstopOptions, page: number): string {
   return `${UNSTOP_SEARCH_URL}?${params.toString()}`;
 }
 
-export function parsePage(body: unknown): UnstopPage {
-  const payload = (body as RawResponse)?.data;
-  const items = Array.isArray(payload?.data) ? (payload.data as UnstopItem[]) : [];
+function parsePage(body: unknown, url: string): UnstopPage {
+  const payload = isRecord(body) ? body.data : null;
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw boardFormatError('Unstop', url, '"data" list');
+  }
+  const items = payload.data;
+  if (!items.every(isUnstopItem)) {
+    throw boardFormatError('Unstop', url, 'readable fields on every listing');
+  }
   return {
     items,
-    currentPage: count(payload?.current_page, 1),
-    lastPage: count(payload?.last_page, 1),
-    total: count(payload?.total, items.length),
+    currentPage: finiteNumber(payload.current_page) ?? 1,
+    lastPage: finiteNumber(payload.last_page) ?? 1,
+    total: finiteNumber(payload.total) ?? items.length,
   };
 }
 
@@ -95,5 +112,5 @@ export async function fetchPage(
   if (!response.ok) {
     throw new Error(`Unstop returned ${response.status} ${response.statusText} for ${url}`);
   }
-  return parsePage(await response.json());
+  return parsePage(await response.json(), url);
 }

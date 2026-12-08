@@ -148,9 +148,9 @@ export function classifyUnstopPay(
  * reported as requirements, so the AI-agent detector never scores a guess.
  */
 function requirementsText(item: UnstopItem): string | null {
-  const stated = (item.required_skills ?? [])
-    .filter((entry) => entry.skill && entry.pivot?.ai_generated !== true)
-    .map((entry) => entry.skill as string);
+  const stated = (item.required_skills ?? []).flatMap((entry) =>
+    entry.skill && entry.pivot?.ai_generated !== true ? [entry.skill] : [],
+  );
   const unique = [...new Set(stated)];
   return unique.length ? `Skills: ${unique.join(', ')}` : null;
 }
@@ -210,8 +210,4 @@ export function classify(item: UnstopItem, facts: UnstopFacts): JobListing {
       requirementsText: requirements,
     }),
   };
-}
-
-export function toJobListing(item: UnstopItem, now: Date = new Date()): JobListing {
-  return classify(item, toJobFacts(item, now));
 }

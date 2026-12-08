@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isRecord } from './parse.ts';
 
 const LATEST_RELEASE_URL = 'https://github.com/zytact/is-dl/releases/latest';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -33,12 +34,7 @@ export function isNewer(candidate: string, current: string): boolean {
 async function readLatest(cacheFile: string): Promise<string | undefined> {
   try {
     const raw: unknown = JSON.parse(await readFile(cacheFile, 'utf8'));
-    return typeof raw === 'object' &&
-      raw !== null &&
-      'latest' in raw &&
-      typeof raw.latest === 'string'
-      ? raw.latest
-      : undefined;
+    return isRecord(raw) && typeof raw.latest === 'string' ? raw.latest : undefined;
   } catch {
     return undefined;
   }

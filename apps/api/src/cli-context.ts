@@ -34,7 +34,7 @@ export interface GlobalValues {
   'no-config'?: boolean;
 }
 
-export function readGlobalFlags(values: GlobalValues): GlobalFlags {
+function readGlobalFlags(values: GlobalValues): GlobalFlags {
   return {
     json: values.json ?? false,
     quiet: values.quiet ?? false,
@@ -44,7 +44,7 @@ export function readGlobalFlags(values: GlobalValues): GlobalFlags {
   };
 }
 
-export function createIo(flags: GlobalFlags): Pick<Ctx, 'log' | 'debug' | 'emit'> {
+function createIo(flags: GlobalFlags): Pick<Ctx, 'log' | 'debug' | 'emit'> {
   const quiet = flags.quiet || (flags.json && !flags.verbose);
   return {
     log: (msg) => {

@@ -3,10 +3,16 @@ import { emptyAiAgentSignals } from './ai-agent-detector.ts';
 import { CliError } from './errors.ts';
 import { emptyPay } from './pay.ts';
 import { constantFrom, forAll, integer, map, oneOf, optional, record } from './property.ts';
-import { runSources, type SourceRunner } from './sources.ts';
+import { runSources, type SourceRunner, sourceGate } from './sources.ts';
 import { JOB_SOURCES, type JobListing, type JobSource, type SearchQuery } from './types.ts';
 
-const query: SearchQuery = { keywords: 'developer', location: '', limit: 5 };
+const query: SearchQuery = {
+  keywords: 'developer',
+  location: '',
+  limit: 5,
+  known: { has: () => false },
+  blocked: { has: () => false },
+};
 
 function runner(source: JobSource, run: SourceRunner['run']): SourceRunner {
   return { source, run };
@@ -86,6 +92,48 @@ function listings(source: JobSource, count: number): JobListing[] {
       }) as JobListing,
   );
 }
+
+describe('sourceGate', () => {
+  test('skips known jobs and blocked companies, and reports each once', () => {
+    const gate = sourceGate(
+      {
+        ...query,
+        known: { has: (source, jobId) => source === 'unstop' && jobId === '1' },
+        blocked: { has: (company) => company === 'Mill' },
+      },
+      'unstop',
+    );
+
+    const kept = [
+      ['1', 'Acme'],
+      ['2', 'Mill'],
+      ['3', 'Mill'],
+      [null, 'Acme'],
+      ['4', null],
+    ].filter(([id, company]) => !gate.skip(id ?? null, company ?? null));
+    const logs: string[] = [];
+    gate.report((msg) => logs.push(msg));
+
+    expect(kept).toEqual([
+      [null, 'Acme'],
+      ['4', null],
+    ]);
+    expect(logs).toEqual([
+      'Skipped 1 already seen or applied to.',
+      'Skipped 2 from blocked companies: Mill.',
+    ]);
+  });
+
+  test('reports nothing when it skipped nothing', () => {
+    const gate = sourceGate(query, 'linkedin');
+    const logs: string[] = [];
+
+    expect(gate.skip('1', 'Acme')).toBe(false);
+    gate.report((msg) => logs.push(msg));
+
+    expect(logs).toEqual([]);
+  });
+});
 
 describe('runSources properties', () => {
   test('the signal alone decides an abort, and every other failure stays with its source', async () => {

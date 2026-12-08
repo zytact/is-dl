@@ -1,11 +1,14 @@
-import { join } from 'node:path';
-import { blockedSummary } from '../blocklist.ts';
-import { ensureDir } from '../fs.ts';
 import { CliError } from '../errors.ts';
-import { checkAbort, type SourceContext, type SourceRunner, waitOrAbort } from '../sources.ts';
+import {
+  checkAbort,
+  type SourceContext,
+  type SourceRunner,
+  sourceGate,
+  waitOrAbort,
+} from '../sources.ts';
 import type { JobListing, LinkedInOptions, SearchQuery } from '../types.ts';
 import { openBrowser } from './browser.ts';
-import type { ScrapeContext } from './context.ts';
+import { debugShot, type ScrapeContext } from './context.ts';
 import { DESCRIPTION_SELECTOR, extractJobDetailsFromView } from './job.ts';
 import { assertSignedIn, clickJobCard, getJobCards, goToNextPage } from './search.ts';
 import { buildSearchUrl } from './search-url.ts';
@@ -44,17 +47,11 @@ async function scrape(
     checkAbort(signal);
     await waitOrAbort(signal, 3000);
 
-    if (options.debug) {
-      await ensureDir(options.debugDir);
-      const shotPath = join(options.debugDir, 'debug-initial-page.png');
-      await session.page.screenshot({ path: shotPath });
-      onLog(`Screenshot saved to ${shotPath}`);
-    }
+    await debugShot(ctx, session.page, 'debug-initial-page.png');
 
     const jobs: JobListing[] = [];
     let currentPage = 1;
-    let known = 0;
-    const blocked: string[] = [];
+    const gate = sourceGate(query, 'linkedin');
     let consecutiveFailures = 0;
 
     while (jobs.length < query.limit) {
@@ -81,14 +78,7 @@ async function scrape(
         // Skipping here rather than after the fact is the whole point: an
         // already-seen or blocked job costs neither a click nor a slot under the limit.
         const { id: cardId, company } = cards[i]!;
-        if (cardId !== null && query.known?.has('linkedin', cardId)) {
-          known++;
-          continue;
-        }
-        if (company !== null && query.blocked?.has(company)) {
-          blocked.push(company);
-          continue;
-        }
+        if (gate.skip(cardId, company)) continue;
 
         onLog(
           `[${jobs.length + 1}/${query.limit}] Processing job ${i + 1} on page ${currentPage}...`,
@@ -100,11 +90,7 @@ async function scrape(
           consecutiveFailures = 0;
 
           // The card's company is read by position, so the detail pane has the last word.
-          if (jobDetails.companyName !== null && query.blocked?.has(jobDetails.companyName)) {
-            blocked.push(jobDetails.companyName);
-          } else {
-            jobs.push(jobDetails);
-          }
+          if (!gate.skip(null, jobDetails.companyName)) jobs.push(jobDetails);
 
           if (options.debug) {
             onLog(`  Title: ${jobDetails.title}, Company: ${jobDetails.companyName}`);
@@ -150,8 +136,7 @@ async function scrape(
     }
 
     onLog(`Successfully extracted ${jobs.length} jobs.`);
-    if (known) onLog(`Skipped ${known} already seen or applied to.`);
-    if (blocked.length) onLog(blockedSummary(blocked));
+    gate.report(onLog);
     return jobs;
   } finally {
     await session.close();

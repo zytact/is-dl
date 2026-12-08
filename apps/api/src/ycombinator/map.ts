@@ -1,10 +1,9 @@
 import { detectAiAgentSignals } from '../ai-agent-detector.ts';
 import { detectLocationConflict } from '../location-conflict.ts';
+import { CURRENCY } from '../parse.ts';
 import { classifyPay, TOKEN_CEILING_INR } from '../pay.ts';
 import type { JobListing, PayAmount, PayInfo, PayPeriod } from '../types.ts';
 import { YC_ORIGIN, type YcPosting } from './api.ts';
-
-const CURRENCY: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR' };
 
 const MAGNITUDE: Record<string, number> = { K: 1_000, M: 1_000_000 };
 

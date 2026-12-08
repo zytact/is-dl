@@ -1,5 +1,10 @@
-import { blockedSummary } from '../blocklist.ts';
-import { checkAbort, type SourceContext, type SourceRunner, waitOrAbort } from '../sources.ts';
+import {
+  checkAbort,
+  type SourceContext,
+  type SourceRunner,
+  sourceGate,
+  waitOrAbort,
+} from '../sources.ts';
 import type { JobListing, SearchQuery, UnstopOptions } from '../types.ts';
 import { fetchPage } from './api.ts';
 import { classify, toJobFacts, type UnstopFacts } from './map.ts';
@@ -42,8 +47,7 @@ async function scrape(
   let page = 1;
   let lastPage = 1;
   let total = 0;
-  let known = 0;
-  const blocked: string[] = [];
+  const gate = sourceGate(query, 'unstop');
 
   // The filters run here, not on the endpoint, so paging has to continue until
   // enough rows have passed them. Counting fetched rows stops on page one and
@@ -58,19 +62,9 @@ async function scrape(
       if (kept.length >= query.limit) break;
       if (fetched.has(item.id)) continue;
       fetched.add(item.id);
-      // A row the reader is done with is worth not even reading, and it never
-      // counted against the limit anyway, so asking for 25 jobs still pages
-      // past it.
-      if (query.known?.has('unstop', String(item.id))) {
-        known++;
-        continue;
-      }
+      if (gate.skip(String(item.id), item.organisation?.name || null)) continue;
       // The classifiers run last, on rows that are actually being kept.
       const facts = toJobFacts(item);
-      if (facts.companyName !== null && query.blocked?.has(facts.companyName)) {
-        blocked.push(facts.companyName);
-        continue;
-      }
       if (!matches(facts, query)) continue;
       kept.push(classify(item, facts));
     }
@@ -90,11 +84,9 @@ async function scrape(
     onLog(`WARNING: walked every page but saw ${fetched.size} unique of ${total} reported.`);
   }
 
-  const jobs = kept.slice(0, query.limit);
-  onLog(`Kept ${jobs.length} of ${fetched.size} fetched after keyword and location filters.`);
-  if (known) onLog(`Skipped ${known} already seen or applied to.`);
-  if (blocked.length) onLog(blockedSummary(blocked));
-  return jobs;
+  onLog(`Kept ${kept.length} of ${fetched.size} fetched after keyword and location filters.`);
+  gate.report(onLog);
+  return kept;
 }
 
 export function unstopSource(options: UnstopOptions): SourceRunner {

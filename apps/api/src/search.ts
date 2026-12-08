@@ -1,13 +1,21 @@
 import { currentState, readApplications, seenKey } from './applications.ts';
 import { companyBlocklist } from './blocklist.ts';
-import { camel, SEARCH_FIELDS, type SearchLayer, type SearchSettings } from './config.ts';
+import {
+  camel,
+  SEARCH_FIELDS,
+  type SearchLayer,
+  searchLayer,
+  type SearchSettings,
+  splitList,
+} from './config.ts';
 import { CliError } from './errors.ts';
 import { summarizePay } from './pay.ts';
 import type { AppPaths } from './paths.ts';
 import { knownJobKeys } from './runs.ts';
 import { runScraper } from './scraper.ts';
-import { knownJobs, noJobsKnown } from './seen.ts';
+import { knownJobs } from './seen.ts';
 import type { ScraperOutput } from './types.ts';
+import { isRecord } from './parse.ts';
 
 /** What a search drops from its results. Not config: each search asks for it. */
 export interface Triage {
@@ -16,7 +24,7 @@ export interface Triage {
   excludeSeen: boolean;
 }
 
-export const NO_TRIAGE: Triage = {
+const NO_TRIAGE: Triage = {
   excludeUnpaid: false,
   excludeApplied: false,
   excludeSeen: false,
@@ -42,34 +50,31 @@ const BODY_FIELDS = [
  * way an empty CLI flag does. Only an omitted field inherits.
  */
 export function readSearchBody(body: unknown): { flags: SearchLayer; triage: Triage } {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw new CliError('USAGE', 'The request body must be a JSON object.');
-  }
-  const raw = body as Record<string, unknown>;
+  if (!isRecord(body)) throw new CliError('USAGE', 'The request body must be a JSON object.');
   const known = new Set<string>(TRIAGE_KEYS);
   const flags: Record<string, unknown> = {};
 
   for (const [key, type] of BODY_FIELDS) {
     const name = camel(key);
     known.add(name);
-    const value = raw[name];
+    const value = body[name];
     if (value === undefined) continue;
 
-    const list = type === 'string[]' && typeof value === 'string' ? value.split(',') : value;
-    const valid =
-      type === 'string[]'
-        ? Array.isArray(list) && list.every((item) => typeof item === 'string')
-        : typeof value === type;
-    if (!valid) throw new CliError('USAGE', `"${name}" must be a ${type}.`);
-
-    if (Array.isArray(list)) {
-      flags[name] = list.map((item: string) => item.trim()).filter(Boolean);
-    } else {
+    const mistyped = new CliError('USAGE', `"${name}" must be a ${type}.`);
+    if (type !== 'string[]') {
+      if (typeof value !== type) throw mistyped;
       flags[name] = value;
+      continue;
     }
+    if (typeof value === 'string') {
+      flags[name] = splitList(value);
+      continue;
+    }
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw mistyped;
+    flags[name] = value.map((item: string) => item.trim()).filter(Boolean);
   }
 
-  const unknown = Object.keys(raw).filter((key) => !known.has(key));
+  const unknown = Object.keys(body).filter((key) => !known.has(key));
   if (unknown.length) {
     throw new CliError(
       'USAGE',
@@ -79,13 +84,13 @@ export function readSearchBody(body: unknown): { flags: SearchLayer; triage: Tri
 
   const triage = { ...NO_TRIAGE };
   for (const key of TRIAGE_KEYS) {
-    const value = raw[key];
+    const value = body[key];
     if (value === undefined) continue;
     if (typeof value !== 'boolean') throw new CliError('USAGE', `"${key}" must be a boolean.`);
     triage[key] = value;
   }
 
-  return { flags: flags as SearchLayer, triage };
+  return { flags: searchLayer(flags), triage };
 }
 
 /**
@@ -147,8 +152,7 @@ export async function search(
   const applied = triage.excludeApplied
     ? new Set(currentState(await readApplications(paths.applicationsLog)).keys())
     : EMPTY_KEYS;
-  const skip = new Set([...seen, ...applied]);
-  const known = skip.size ? knownJobs(skip) : noJobsKnown;
+  const known = knownJobs(new Set([...seen, ...applied]));
 
   const scraped = await runScraper(
     {

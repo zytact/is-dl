@@ -57,6 +57,37 @@ export function waitOrAbort(signal: AbortSignal | undefined, ms: number): Promis
   });
 }
 
+export interface SourceGate {
+  skip(jobId: string | null, companyName: string | null): boolean;
+  report(onLog: (msg: string) => void): void;
+}
+
+export function sourceGate(query: SearchQuery, source: JobSource): SourceGate {
+  let known = 0;
+  const blocked: string[] = [];
+  return {
+    skip(jobId, companyName) {
+      if (jobId !== null && query.known.has(source, jobId)) {
+        known++;
+        return true;
+      }
+      if (companyName && query.blocked.has(companyName)) {
+        blocked.push(companyName);
+        return true;
+      }
+      return false;
+    },
+    report(onLog) {
+      if (known) onLog(`Skipped ${known} already seen or applied to.`);
+      if (blocked.length) {
+        onLog(
+          `Skipped ${blocked.length} from blocked companies: ${[...new Set(blocked)].join(', ')}.`,
+        );
+      }
+    },
+  };
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

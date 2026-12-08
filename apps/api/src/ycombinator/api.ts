@@ -1,5 +1,5 @@
-import { CliError } from '../errors.ts';
 import { decodeEntities } from '../html.ts';
+import { boardFormatError, isRecord, text } from '../parse.ts';
 
 export const YC_ORIGIN = 'https://www.ycombinator.com';
 
@@ -28,15 +28,8 @@ export function rolePageUrl(role: string, remoteOnly: boolean): string {
   return `${YC_ORIGIN}/jobs/role/${role}${remoteOnly ? '/remote' : ''}`;
 }
 
-function formatError(url: string, missing: string): CliError {
-  return new CliError(
-    'ERROR',
-    `Y Combinator's page at ${url} has no ${missing}. Y Combinator may have changed its page format.`,
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function formatError(url: string, missing: string) {
+  return boardFormatError('Y Combinator', url, missing);
 }
 
 /**
@@ -55,10 +48,6 @@ function pageProps(html: string, url: string): Record<string, unknown> {
   }
   if (!isRecord(page) || !isRecord(page.props)) throw formatError(url, '"props" in "data-page"');
   return page.props;
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 function sitePath(value: unknown): string | null {

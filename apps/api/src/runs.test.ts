@@ -3,7 +3,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
+import { emptyAiAgentSignals } from './ai-agent-detector.ts';
 import { ensureDir } from './fs.ts';
+import { emptyPay } from './pay.ts';
 import { CliError } from './errors.ts';
 import type { AppPaths } from './paths.ts';
 import { array, constantFrom, forAll, integer, map, oneOf, optional, record } from './property.ts';
@@ -59,6 +61,29 @@ describe('reading a run file written before per-source outcomes', () => {
     const sources = [{ source: 'unstop', status: 'ok', count: 1, error: null }];
     const paths = await runsIn({ ...legacy, meta: { ...legacy.meta, sources } });
     expect((await readRun(paths, 'legacy')).meta.sources).toEqual(sources);
+  });
+
+  test('fills every job field a run from before pay and AI-agent detection lacks', async () => {
+    const paths = await runsIn({ ...legacy, jobs: [{ jobId: '1', title: 'Engineer' }] });
+    const run = await readRun(paths, 'legacy');
+
+    expect(run.jobs).toEqual([
+      {
+        jobId: '1',
+        title: 'Engineer',
+        source: 'linkedin',
+        aiAgentSignals: emptyAiAgentSignals(),
+        pay: emptyPay(),
+        locationConflict: null,
+      },
+    ]);
+    expect(run.meta.aiAgentSummary).toEqual({
+      detectedCount: 0,
+      highCount: 0,
+      mediumCount: 0,
+      lowCount: 0,
+    });
+    expect(run.meta.paySummary).toEqual({ paid: 0, token: 0, unpaid: 0, unstated: 1 });
   });
 });
 

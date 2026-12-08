@@ -31,11 +31,15 @@ type BaseDirs = Pick<AppPaths, 'config' | 'data' | 'state' | 'cache'>;
  */
 function baseDirs(env: NodeJS.ProcessEnv, home: string, os: NodeJS.Platform): BaseDirs {
   const native = nativeBaseDirs(home, env, os);
+  const xdgOr = (value: string | undefined, fallback: string) => {
+    const dir = fromEnv(value);
+    return dir ? join(dir, APP) : fallback;
+  };
   return {
-    config: fromEnv(env.XDG_CONFIG_HOME) ?? native.config,
-    data: fromEnv(env.XDG_DATA_HOME) ?? native.data,
-    state: fromEnv(env.XDG_STATE_HOME) ?? native.state,
-    cache: fromEnv(env.XDG_CACHE_HOME) ?? native.cache,
+    config: xdgOr(env.XDG_CONFIG_HOME, native.config),
+    data: xdgOr(env.XDG_DATA_HOME, native.data),
+    state: xdgOr(env.XDG_STATE_HOME, native.state),
+    cache: xdgOr(env.XDG_CACHE_HOME, native.cache),
   };
 }
 
@@ -74,21 +78,12 @@ function fromEnv(value: string | undefined): string | undefined {
   return value && value.trim() ? value : undefined;
 }
 
-/** Suffix an XDG base with the app name; native dirs already include it. */
-function scoped(dir: string, xdgValue: string | undefined): string {
-  return fromEnv(xdgValue) ? join(dir, APP) : dir;
-}
-
 export function resolvePaths(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
   os: NodeJS.Platform = platform(),
 ): AppPaths {
-  const base = baseDirs(env, home, os);
-  const config = scoped(base.config, env.XDG_CONFIG_HOME);
-  const data = scoped(base.data, env.XDG_DATA_HOME);
-  const state = scoped(base.state, env.XDG_STATE_HOME);
-  const cache = scoped(base.cache, env.XDG_CACHE_HOME);
+  const { config, data, state, cache } = baseDirs(env, home, os);
 
   return {
     config,

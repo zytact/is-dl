@@ -19,8 +19,6 @@ export interface SeenRecord {
   firstSeenAt: string;
 }
 
-export const noJobsKnown: KnownJobs = { has: () => false };
-
 export function knownJobs(keys: ReadonlySet<string>): KnownJobs {
   return { has: (source, jobId) => keys.has(seenKey(source, jobId)) };
 }

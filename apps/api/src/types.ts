@@ -164,11 +164,11 @@ export interface SearchQuery {
   /**
    * Jobs the reader has already been shown or already applied to. A source
    * skips these while paging so `--limit` still yields that many jobs worth
-   * reading. Absent means filter nothing.
+   * reading.
    */
-  known?: KnownJobs;
-  /** Companies whose listings a source skips while paging. Absent means block nothing. */
-  blocked?: BlockedCompanies;
+  known: KnownJobs;
+  /** Companies whose listings a source skips while paging. */
+  blocked: BlockedCompanies;
 }
 
 /**

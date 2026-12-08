@@ -31,7 +31,13 @@ function page(items: UnstopItem[], currentPage: number, lastPage: number): Unsto
   return { items, currentPage, lastPage, total: 102 };
 }
 
-const query: SearchQuery = { keywords: 'typescript', location: '', limit: 50 };
+const query: SearchQuery = {
+  keywords: 'typescript',
+  location: '',
+  limit: 50,
+  known: { has: () => false },
+  blocked: { has: () => false },
+};
 
 /** Fake timers so the polite delay between pages does not stall the test. */
 async function run(
@@ -92,38 +98,6 @@ describe('unstop paging', () => {
     expect(jobs).toHaveLength(50);
     expect(jobs.every((job) => Number(job.jobId) > 100)).toBe(true);
     expect(logs).toContain('Skipped 100 already seen or applied to.');
-  });
-
-  test('a known job does not take a slot from an unseen one', async () => {
-    const rows = [
-      item(1, 'Frontend Engineer', '<p>TypeScript.</p>'),
-      item(2, 'Backend Engineer', '<p>TypeScript.</p>'),
-    ];
-    fetchPage.mockResolvedValue(page(rows, 1, 1));
-
-    const { jobs } = await run({
-      limit: 1,
-      known: { has: (_source, jobId) => jobId === '1' },
-    });
-
-    expect(jobs.map((job) => job.jobId)).toEqual(['2']);
-  });
-
-  test('a blocked company does not take a slot either', async () => {
-    const rows = [
-      item(1, 'Frontend Engineer', '<p>TypeScript.</p>'),
-      item(2, 'Backend Engineer', '<p>TypeScript.</p>'),
-    ];
-    rows[0]!.organisation = { name: 'Mill' };
-    fetchPage.mockResolvedValue(page(rows, 1, 1));
-
-    const { jobs, logs } = await run({
-      limit: 1,
-      blocked: { has: (company) => company === 'Mill' },
-    });
-
-    expect(jobs.map((job) => job.jobId)).toEqual(['2']);
-    expect(logs).toContain('Skipped 1 from blocked companies: Mill.');
   });
 
   test('does not classify a row it is going to skip', async () => {

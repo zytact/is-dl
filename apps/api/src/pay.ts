@@ -124,6 +124,6 @@ export function emptyPay(): PayInfo {
 
 export function summarizePay(jobs: JobListing[]): Record<PayKind, number> {
   const summary: Record<PayKind, number> = { paid: 0, token: 0, unpaid: 0, unstated: 0 };
-  for (const job of jobs) summary[job.pay?.kind ?? 'unstated'] += 1;
+  for (const job of jobs) summary[job.pay.kind] += 1;
   return summary;
 }

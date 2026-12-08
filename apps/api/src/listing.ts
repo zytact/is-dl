@@ -8,6 +8,7 @@ import { type JobRef, jobNotesDir } from './notes.ts';
 import type { AppPaths } from './paths.ts';
 import { classifyPay } from './pay.ts';
 import { isJobSource, type JobListing, type JobSource } from './types.ts';
+import { isRecord } from './parse.ts';
 
 /** The snapshot of a listing taken when the person applied, next to the job's notes. */
 export function listingFile(paths: AppPaths, ref: JobRef): string {
@@ -75,19 +76,16 @@ export function parseListing(
   } catch {
     throw new CliError('USAGE', `--listing ${file} is not valid JSON.`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new CliError('USAGE', `--listing ${file} must hold one JSON object.`);
-  }
-  const fields = raw as Record<string, unknown>;
+  if (!isRecord(raw)) throw new CliError('USAGE', `--listing ${file} must hold one JSON object.`);
 
-  const board = source ?? (typeof fields.source === 'string' ? fields.source : undefined);
+  const board = source ?? (typeof raw.source === 'string' ? raw.source : undefined);
   if (!board || !isJobSource(board)) {
     throw new CliError('USAGE', `--listing ${file} names no known board. Pass --source.`);
   }
 
-  const title = text(fields, 'title');
-  const companyName = text(fields, 'companyName');
-  const jobUrl = text(fields, 'jobUrl');
+  const title = text(raw, 'title');
+  const companyName = text(raw, 'companyName');
+  const jobUrl = text(raw, 'jobUrl');
   const missing = Object.entries({ title, companyName, jobUrl })
     .filter(([, value]) => value === null)
     .map(([key]) => key);
@@ -95,9 +93,9 @@ export function parseListing(
     throw new CliError('USAGE', `--listing ${file} has no ${missing.join(', ')}.`);
   }
 
-  const descriptionText = text(fields, 'descriptionText');
-  const requirementsText = text(fields, 'requirementsText');
-  const applyUrl = text(fields, 'applyUrl');
+  const descriptionText = text(raw, 'descriptionText');
+  const requirementsText = text(raw, 'requirementsText');
+  const applyUrl = text(raw, 'applyUrl');
   return {
     source: board,
     jobId,
@@ -105,12 +103,12 @@ export function parseListing(
     ...(applyUrl ? { applyUrl } : {}),
     title,
     companyName,
-    companyUrl: text(fields, 'companyUrl'),
-    locationText: text(fields, 'locationText'),
-    postedAtText: text(fields, 'postedAtText'),
-    postedAtIso: text(fields, 'postedAtIso'),
-    jobType: text(fields, 'jobType'),
-    alumniCount: text(fields, 'alumniCount'),
+    companyUrl: text(raw, 'companyUrl'),
+    locationText: text(raw, 'locationText'),
+    postedAtText: text(raw, 'postedAtText'),
+    postedAtIso: text(raw, 'postedAtIso'),
+    jobType: text(raw, 'jobType'),
+    alumniCount: text(raw, 'alumniCount'),
     descriptionText,
     requirementsText,
     aiAgentSignals: detectAiAgentSignals({ title, descriptionText, requirementsText }),

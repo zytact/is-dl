@@ -48,46 +48,37 @@ export interface JobCardFacts {
 export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCardFacts[]> {
   ctx.onLog('Getting job cards...');
 
-  try {
-    if (ctx.debug) {
-      ctx.onLog(`Waiting up to ${ctx.timeout / 1000}s for job list to load...`);
-      await debugShot(ctx, page, 'debug-search-page.png');
-    }
-
-    await assertSignedIn(page);
-
-    // An empty search is a valid answer, so it settles the wait as well as a card
-    // does. So does the guest page, which no wait would ever turn into a job list.
-    await page
-      .locator(JOB_CARD_SELECTOR)
-      .or(page.getByText('No results found'))
-      .or(page.locator(SIGNED_OUT_SELECTOR))
-      .first()
-      .waitFor({ timeout: ctx.timeout })
-      .catch(async (error: unknown) => {
-        if (!(error instanceof errors.TimeoutError)) throw error;
-        // A redirect to the login form shows no guest button, only its URL.
-        await assertSignedIn(page);
-        throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
-      });
-
-    await assertSignedIn(page);
-
-    const jobCards = await page.$$(JOB_CARD_SELECTOR);
-    const cards = await Promise.all(
-      jobCards.map(async (card) => ({
-        id: await cardJobId(card),
-        company: await cardCompany(card),
-      })),
-    );
-
-    ctx.onLog(`Found ${jobCards.length} job cards on current page`);
-
-    return cards;
-  } catch (error) {
-    ctx.onLog(`Error getting job cards: ${String(error)}`);
-    throw error;
+  if (ctx.debug) {
+    ctx.onLog(`Waiting up to ${ctx.timeout / 1000}s for job list to load...`);
+    await debugShot(ctx, page, 'debug-search-page.png');
   }
+
+  await assertSignedIn(page);
+
+  // An empty search is a valid answer, so it settles the wait as well as a card
+  // does. So does the guest page, which no wait would ever turn into a job list.
+  await page
+    .locator(JOB_CARD_SELECTOR)
+    .or(page.getByText('No results found'))
+    .or(page.locator(SIGNED_OUT_SELECTOR))
+    .first()
+    .waitFor({ timeout: ctx.timeout })
+    .catch(async (error: unknown) => {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      // A redirect to the login form shows no guest button, only its URL.
+      await assertSignedIn(page);
+      throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
+    });
+
+  await assertSignedIn(page);
+
+  const jobCards = await page.$$(JOB_CARD_SELECTOR);
+  return Promise.all(
+    jobCards.map(async (card) => ({
+      id: await cardJobId(card),
+      company: await cardCompany(card),
+    })),
+  );
 }
 
 /** Whatever `page.$$` hands back, without naming DOM types this project has no lib for. */
@@ -181,29 +172,14 @@ export async function clickJobCard(
   ctx: ScrapeContext,
   expectedJobId: string | null = null,
 ): Promise<void> {
-  try {
-    const jobCards = await page.$$(JOB_CARD_SELECTOR);
-    const card = jobCards[index];
+  const card = (await page.$$(JOB_CARD_SELECTOR))[index];
+  if (!card) throw new Error(`Job card at index ${index} not found`);
 
-    if (!card) {
-      throw new Error(`Job card at index ${index} not found`);
-    }
+  const before = linkedinJobId(page.url());
+  await card.click();
+  await waitForJobDetails(page, expectedJobId, before, ctx);
 
-    const before = linkedinJobId(page.url());
-
-    await card.click();
-
-    await waitForJobDetails(page, expectedJobId, before, ctx);
-
-    if (ctx.debug) {
-      ctx.onLog(`Clicked job card ${index + 1}`);
-    }
-  } catch (error) {
-    if (ctx.debug) {
-      ctx.onLog(`Error clicking job card ${index}: ${String(error)}`);
-    }
-    throw error;
-  }
+  if (ctx.debug) ctx.onLog(`Clicked job card ${index + 1}`);
 }
 
 /** The id of the topmost card, which is what tells one results page from the next. */

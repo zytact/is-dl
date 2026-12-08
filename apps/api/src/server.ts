@@ -5,8 +5,15 @@ import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import archiver from 'archiver';
 import type { AppPaths } from './paths.ts';
-import { ensureDir } from './fs.ts';
-import { listRuns, newRunId, readRun, removeRun, runIdFromFilename, saveRun } from './runs.ts';
+import {
+  listRuns,
+  newRunId,
+  readRun,
+  removeRun,
+  RunNotFoundError,
+  runIdFromFilename,
+  saveRun,
+} from './runs.ts';
 import { type LoadedConfig, resolveSearch, type SearchSettings } from './config.ts';
 import { CliError } from './errors.ts';
 import { readSearchBody, search, type Triage } from './search.ts';
@@ -41,13 +48,11 @@ const statusEvent = () => ({ type: 'status', isScraping: activeScrape !== null }
 
 async function handleRequest(req: Request, options: ServerOptions) {
   const { paths } = options;
-  const outputDir = paths.runsDir;
   const url = new URL(req.url);
 
   if (req.method === 'OPTIONS') {
     return new Response(null, {
       headers: {
-        'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
       },
@@ -86,7 +91,6 @@ async function handleRequest(req: Request, options: ServerOptions) {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       },
     });
   }
@@ -100,24 +104,15 @@ async function handleRequest(req: Request, options: ServerOptions) {
       triage = asked;
     } catch (err) {
       const error = err instanceof CliError ? err.message : 'Invalid request body';
-      return new Response(JSON.stringify({ error }), {
-        status: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ error }, { status: 400 });
     }
 
     if (!settings.keywords) {
-      return new Response(JSON.stringify({ error: 'Keywords are required' }), {
-        status: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ error: 'Keywords are required' }, { status: 400 });
     }
 
     if (activeScrape) {
-      return new Response(JSON.stringify({ error: 'Scraping already in progress' }), {
-        status: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ error: 'Scraping already in progress' }, { status: 400 });
     }
 
     const controller = new AbortController();
@@ -140,30 +135,21 @@ async function handleRequest(req: Request, options: ServerOptions) {
         broadcast(statusEvent());
       });
 
-    return new Response(JSON.stringify({ success: true, message: 'Scraper started' }), {
-      headers: { 'Access-Control-Allow-Origin': '*' },
-    });
+    return Response.json({ success: true, message: 'Scraper started' });
   }
 
   if (url.pathname === '/api/abort' && req.method === 'POST') {
     if (!activeScrape) {
-      return new Response(JSON.stringify({ error: 'No active scrape to abort' }), {
-        status: 409,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ error: 'No active scrape to abort' }, { status: 409 });
     }
 
     addLog('[SYSTEM] Abort requested.');
     activeScrape.abort();
-    return new Response(JSON.stringify({ success: true, message: 'Abort signaled' }), {
-      headers: { 'Access-Control-Allow-Origin': '*' },
-    });
+    return Response.json({ success: true, message: 'Abort signaled' });
   }
 
   if (url.pathname === '/api/results' && req.method === 'GET') {
     try {
-      await ensureDir(outputDir);
-
       // From the run index, so history loading does not mean parsing every
       // saved listing. A file that will not parse never reaches the index.
       const results = (await listRuns(paths)).map((run) => ({
@@ -172,27 +158,18 @@ async function handleRequest(req: Request, options: ServerOptions) {
         count: run.count,
         aiAgentSummary: run.meta.aiAgentSummary,
       }));
-
-      return new Response(JSON.stringify({ results }), {
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ results });
     } catch {
-      return new Response(JSON.stringify({ results: [] }), {
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return Response.json({ results: [] });
     }
   }
 
   if (url.pathname === '/api/results/export' && req.method === 'GET') {
     try {
-      await ensureDir(outputDir);
       const jsonFiles = (await listRuns(paths)).map((run) => `${run.runId}.json`);
 
       if (jsonFiles.length === 0) {
-        return new Response('No results to export', {
-          status: 404,
-          headers: { 'Access-Control-Allow-Origin': '*' },
-        });
+        return new Response('No results to export', { status: 404 });
       }
 
       const archive = archiver('zip', { zlib: { level: 9 } });
@@ -205,8 +182,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
       archive.pipe(passThrough);
 
       for (const file of jsonFiles) {
-        const filePath = join(outputDir, file);
-        archive.append(createReadStream(filePath), { name: file });
+        archive.append(createReadStream(join(paths.runsDir, file)), { name: file });
       }
 
       void archive.finalize();
@@ -215,15 +191,11 @@ async function handleRequest(req: Request, options: ServerOptions) {
         headers: {
           'Content-Type': 'application/zip',
           'Content-Disposition': 'attachment; filename="results-export.zip"',
-          'Access-Control-Allow-Origin': '*',
         },
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Export failed';
-      return new Response(message, {
-        status: 500,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return new Response(message, { status: 500 });
     }
   }
 
@@ -232,59 +204,30 @@ async function handleRequest(req: Request, options: ServerOptions) {
     const decodedName = rawName ? decodeURIComponent(rawName) : null;
     const filename = decodedName ? decodedName.split('/').pop() : null;
     if (!filename || !filename.endsWith('.json')) {
-      return new Response('Invalid filename', {
-        status: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return new Response('Invalid filename', { status: 400 });
     }
 
     try {
       await removeRun(paths, runIdFromFilename(filename));
-      return new Response(JSON.stringify({ success: true }), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        },
-      });
+      return Response.json({ success: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete';
-      const status = message.includes('Run not found') ? 404 : 500;
-      return new Response(message, {
-        status,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+      return new Response(message, { status: err instanceof RunNotFoundError ? 404 : 500 });
     }
   }
 
   if (url.pathname.startsWith('/api/results/') && req.method === 'GET') {
     const filename = url.pathname.split('/').pop();
-    if (!filename || !filename.endsWith('.json')) {
-      return new Response('Not found', {
-        status: 404,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
-    }
-
-    try {
-      const output = await readRun(paths, runIdFromFilename(filename));
-      return new Response(JSON.stringify(output), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        },
-      });
-    } catch {
-      return new Response('Not found', {
-        status: 404,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-      });
+    if (filename?.endsWith('.json')) {
+      try {
+        return Response.json(await readRun(paths, runIdFromFilename(filename)));
+      } catch {
+        return new Response('Not found', { status: 404 });
+      }
     }
   }
 
-  return new Response('Not found', {
-    status: 404,
-    headers: { 'Access-Control-Allow-Origin': '*' },
-  });
+  return new Response('Not found', { status: 404 });
 }
 
 export interface ServerOptions {
@@ -392,6 +335,7 @@ function nodeRequestToFetchRequest(req: IncomingMessage, signal: AbortSignal) {
 
 async function writeFetchResponse(res: ServerResponse, response: Response) {
   res.statusCode = response.status;
+  res.setHeader('Access-Control-Allow-Origin', '*');
   response.headers.forEach((value, key) => {
     res.setHeader(key, value);
   });

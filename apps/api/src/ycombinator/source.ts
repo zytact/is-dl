@@ -1,9 +1,9 @@
-import { blockedSummary } from '../blocklist.ts';
 import {
   checkAbort,
   sameJobType,
   type SourceContext,
   type SourceRunner,
+  sourceGate,
   waitOrAbort,
 } from '../sources.ts';
 import type { JobListing, SearchQuery, YcombinatorOptions } from '../types.ts';
@@ -50,21 +50,14 @@ async function scrape(
   }
 
   const kept: JobListing[] = [];
-  let known = 0;
+  const gate = sourceGate(query, 'ycombinator');
   let failures = 0;
-  const blocked: string[] = [];
 
   for (const posting of postings.values()) {
     if (kept.length >= query.limit) break;
-    if (query.known?.has('ycombinator', String(posting.id))) {
-      known++;
+    if (gate.skip(String(posting.id), posting.companyName) || !matches(posting, query, options)) {
       continue;
     }
-    if (posting.companyName && query.blocked?.has(posting.companyName)) {
-      blocked.push(posting.companyName);
-      continue;
-    }
-    if (!matches(posting, query, options)) continue;
 
     // Only a listing that is being kept costs a second request.
     let description: string | null = null;
@@ -87,8 +80,7 @@ async function scrape(
   }
 
   onLog(`Kept ${kept.length} of ${postings.size} listings.`);
-  if (known) onLog(`Skipped ${known} already seen or applied to.`);
-  if (blocked.length) onLog(blockedSummary(blocked));
+  gate.report(onLog);
   return kept;
 }
 

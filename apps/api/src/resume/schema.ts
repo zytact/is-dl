@@ -2,6 +2,7 @@ import { parse as parseYaml } from 'yaml';
 import { CliError } from '../errors.ts';
 import { isSafeFileName } from '../fs.ts';
 import { type Inline, parseInline } from './inline.ts';
+import { isRecord } from '../parse.ts';
 
 export interface Contact {
   icon: string;
@@ -71,10 +72,7 @@ function fail(where: string, message: string): never {
 }
 
 function record(value: unknown, where: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    fail(where, 'expected a mapping');
-  }
-  return value as Record<string, unknown>;
+  return isRecord(value) ? value : fail(where, 'expected a mapping');
 }
 
 function str(raw: Record<string, unknown>, key: string, where: string): string {

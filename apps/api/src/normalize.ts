@@ -32,8 +32,6 @@ export function parsePostedTime(postedText: string, now: Date = new Date()): str
       case 'month':
         timestamp.setMonth(timestamp.getMonth() - amount);
         break;
-      default:
-        return null;
     }
 
     return timestamp.toISOString();
