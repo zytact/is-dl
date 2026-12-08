@@ -136,7 +136,6 @@ export interface PersistedRun {
   jobs: JobListing[];
 }
 
-/** One entry of `GET /api/results`: a saved run without its jobs. */
 export interface RunListEntry {
   filename: string;
   meta: PersistedMeta;

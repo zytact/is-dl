@@ -668,7 +668,7 @@ function SignalLine({ label, values }: { label: string; values: string[] }) {
   );
 }
 
-/** Runs recorded before per-source outcomes only have the comma-joined source names. */
+/** Runs recorded before multi-source search only have the comma-joined name. */
 function readSourceRuns(meta: PersistedMeta, jobs: JobListing[]): SourceRun[] {
   if (meta.sources?.length) return meta.sources;
   return meta.source

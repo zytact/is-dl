@@ -430,7 +430,7 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 function RoleToggles(props: {
   grid: string;
   roles: readonly string[];
-  selected: string[];
+  selected: readonly string[];
   onToggle: (role: string) => void;
   disabled: boolean;
 }) {

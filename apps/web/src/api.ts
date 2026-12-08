@@ -1,4 +1,3 @@
-/** Saves what `url` returns as `filename`, the way a download link would. */
 export async function downloadFrom(url: string, filename: string): Promise<void> {
   const res = await fetch(url);
   if (!res.ok) throw new Error((await res.text()) || 'Download failed');
@@ -17,8 +16,7 @@ export async function deleteRun(filename: string): Promise<void> {
   if (!res.ok) throw new Error((await res.text()) || 'Failed to delete');
 }
 
-/** The `error` a failed request explains itself with, or its status text. */
-export async function errorOf(response: Response): Promise<string> {
+export async function errorMessageOf(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);
   const error =
     typeof body === 'object' && body !== null && 'error' in body ? body.error : undefined;

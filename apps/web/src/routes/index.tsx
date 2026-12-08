@@ -2,7 +2,7 @@ import { Square, Terminal as TerminalIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ScraperForm, type ScraperFormData } from '../components/ScraperForm';
 import { TerminalLogs } from '../components/TerminalLogs';
-import { errorOf } from '../api';
+import { errorMessageOf } from '../api';
 import { appendLog, clearLogs, useScraperStream } from '../scraper-stream';
 
 export function TerminalPage() {
@@ -19,7 +19,7 @@ export function TerminalPage() {
         body: JSON.stringify(data),
       });
 
-      if (!response.ok) appendLog(`[ERROR] Failed to start: ${await errorOf(response)}`);
+      if (!response.ok) appendLog(`[ERROR] Failed to start: ${await errorMessageOf(response)}`);
     } catch (err) {
       appendLog(`[ERROR] Network failure: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -29,7 +29,7 @@ export function TerminalPage() {
     try {
       const response = await fetch('/api/abort', { method: 'POST' });
       if (!response.ok) {
-        appendLog(`[ERROR] Failed to abort: ${await errorOf(response)}`);
+        appendLog(`[ERROR] Failed to abort: ${await errorMessageOf(response)}`);
       } else {
         appendLog('[SYSTEM] Abort signal sent to backend.');
       }
