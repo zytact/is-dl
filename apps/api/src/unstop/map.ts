@@ -211,7 +211,3 @@ export function classify(item: UnstopItem, facts: UnstopFacts): JobListing {
     }),
   };
 }
-
-export function toJobListing(item: UnstopItem, now: Date = new Date()): JobListing {
-  return classify(item, toJobFacts(item, now));
-}

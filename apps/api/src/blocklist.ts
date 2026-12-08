@@ -27,8 +27,3 @@ export function companyBlocklist(entries: readonly string[]): BlockedCompanies {
     },
   };
 }
-
-/** The log line for what a source skipped, naming the companies so a wrong match shows. */
-export function blockedSummary(companyNames: readonly string[]): string {
-  return `Skipped ${companyNames.length} from blocked companies: ${[...new Set(companyNames)].join(', ')}.`;
-}

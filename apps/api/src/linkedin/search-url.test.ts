@@ -18,6 +18,8 @@ const query: SearchQuery = {
   location: '',
   limit: 1,
   remoteOnly: true,
+  known: { has: () => false },
+  blocked: { has: () => false },
 };
 
 function searchParams(

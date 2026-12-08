@@ -1,9 +1,9 @@
-import { blockedSummary } from '../blocklist.ts';
 import {
   checkAbort,
   sameJobType,
   type SourceContext,
   type SourceRunner,
+  sourceGate,
   waitOrAbort,
 } from '../sources.ts';
 import type { JobListing, SearchQuery, WellfoundOptions } from '../types.ts';
@@ -50,8 +50,7 @@ async function scrape(
 
   const kept: JobListing[] = [];
   const read = new Set<string>();
-  let known = 0;
-  const blocked: string[] = [];
+  const gate = sourceGate(query, 'wellfound');
   let requests = 0;
 
   for (const role of options.roles) {
@@ -67,22 +66,14 @@ async function scrape(
         if (kept.length >= query.limit) break;
         if (read.has(listing.id)) continue;
         read.add(listing.id);
-        if (query.known?.has('wellfound', listing.id)) {
-          known++;
-          continue;
-        }
-        if (listing.companyName && query.blocked?.has(listing.companyName)) {
-          blocked.push(listing.companyName);
-          continue;
-        }
+        if (gate.skip(listing.id, listing.companyName)) continue;
         if (matches(listing, query, options)) kept.push(toJobListing(listing));
       }
     }
   }
 
   onLog(`Kept ${kept.length} of ${read.size} listings read.`);
-  if (known) onLog(`Skipped ${known} already seen or applied to.`);
-  if (blocked.length) onLog(blockedSummary(blocked));
+  gate.report(onLog);
   return kept;
 }
 

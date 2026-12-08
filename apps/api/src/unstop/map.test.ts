@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vite-plus/test';
 import type { UnstopItem } from './api.ts';
-import { classifyUnstopPay, htmlToText, parseApprovedDate, toJobListing } from './map.ts';
+import { classify, classifyUnstopPay, htmlToText, parseApprovedDate, toJobFacts } from './map.ts';
+
+function toJobListing(row: UnstopItem, now: Date = new Date()) {
+  return classify(row, toJobFacts(row, now));
+}
 
 /** Hand-trimmed from a live row, keeping only the fields the mapper reads. */
 function item(overrides: Partial<UnstopItem> = {}): UnstopItem {

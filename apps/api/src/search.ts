@@ -6,7 +6,7 @@ import { summarizePay } from './pay.ts';
 import type { AppPaths } from './paths.ts';
 import { knownJobKeys } from './runs.ts';
 import { runScraper } from './scraper.ts';
-import { knownJobs, noJobsKnown } from './seen.ts';
+import { knownJobs } from './seen.ts';
 import type { ScraperOutput } from './types.ts';
 
 /** What a search drops from its results. Not config: each search asks for it. */
@@ -147,8 +147,7 @@ export async function search(
   const applied = triage.excludeApplied
     ? new Set(currentState(await readApplications(paths.applicationsLog)).keys())
     : EMPTY_KEYS;
-  const skip = new Set([...seen, ...applied]);
-  const known = skip.size ? knownJobs(skip) : noJobsKnown;
+  const known = knownJobs(new Set([...seen, ...applied]));
 
   const scraped = await runScraper(
     {

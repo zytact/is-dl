@@ -38,7 +38,13 @@ const options: LinkedInOptions = {
   debugDir: '/tmp/debug',
 };
 
-const query: SearchQuery = { keywords: 'developer', location: '', limit: 2 };
+const query: SearchQuery = {
+  keywords: 'developer',
+  location: '',
+  limit: 2,
+  known: { has: () => false },
+  blocked: { has: () => false },
+};
 
 /** Fake timers so the rate-limit sleep between jobs does not stall the test. */
 async function run(

@@ -34,7 +34,13 @@ function posting(id: number, overrides: Partial<YcPosting> = {}): YcPosting {
   };
 }
 
-const query: SearchQuery = { keywords: 'anything at all', location: '', limit: 50 };
+const query: SearchQuery = {
+  keywords: 'anything at all',
+  location: '',
+  limit: 50,
+  known: { has: () => false },
+  blocked: { has: () => false },
+};
 
 /** Fake timers so the polite delay between requests does not stall the test. */
 async function run(
