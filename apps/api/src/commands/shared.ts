@@ -2,7 +2,7 @@ import type { Ctx } from '../cli-context.ts';
 import { parseNumber } from '../config.ts';
 import { CliError } from '../errors.ts';
 import { listingRank } from '../listing.ts';
-import { listRuns, readRun, resolveRunId } from '../runs.ts';
+import { listRuns, readRunIfItMayHold, resolveRunId } from '../runs.ts';
 import { isJobSource, JOB_SOURCES, type JobListing, type JobSource } from '../types.ts';
 
 export const GLOBAL_OPTIONS = {
@@ -50,11 +50,17 @@ export async function findJob(
     ? [await resolveRunId(ctx.paths, fromRun)]
     : (await listRuns(ctx.paths)).map((run) => run.runId);
 
+  const runs = await Promise.all(
+    runIds.map(async (runId) => ({
+      runId,
+      output: await readRunIfItMayHold(ctx.paths, runId, jobId),
+    })),
+  );
+
   let match: { job: JobListing; runId: string } | null = null;
   const boards = new Set<JobSource>();
-
-  for (const runId of runIds) {
-    const output = await readRun(ctx.paths, runId);
+  for (const { runId, output } of runs) {
+    if (!output) continue;
     for (const job of output.jobs) {
       if (job.jobId !== jobId) continue;
       if (source && job.source !== source) continue;

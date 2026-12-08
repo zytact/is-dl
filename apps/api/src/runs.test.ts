@@ -8,12 +8,23 @@ import { ensureDir } from './fs.ts';
 import { emptyPay } from './pay.ts';
 import { CliError } from './errors.ts';
 import type { AppPaths } from './paths.ts';
-import { array, constantFrom, forAll, integer, map, oneOf, optional, record } from './property.ts';
+import {
+  array,
+  constantFrom,
+  forAll,
+  integer,
+  map,
+  oneOf,
+  optional,
+  record,
+  string,
+} from './property.ts';
 import {
   knownJobKeys,
   listRuns,
   newRunId,
   readRun,
+  readRunIfItMayHold,
   rebuildSeen,
   removeRun,
   saveRun,
@@ -323,5 +334,60 @@ describe('run index properties', () => {
       },
       { runs: 32 },
     );
+  });
+});
+
+const SPELLINGS = {
+  plain: (json: string) => json,
+  'escaped slashes': (json: string) => json.replaceAll('/', '\\/'),
+  'escaped non-ASCII': (json: string) =>
+    json.replace(
+      /[\u0080-\uffff]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    ),
+};
+
+async function runSpelled(jobIds: string[], spelling: keyof typeof SPELLINGS): Promise<AppPaths> {
+  const paths = await runsIn(legacy);
+  const file = { ...legacy, jobs: jobIds.map((jobId) => ({ source: 'unstop', jobId })) };
+  await writeFile(join(paths.runsDir, 'legacy.json'), SPELLINGS[spelling](JSON.stringify(file)));
+  return paths;
+}
+
+describe('reading a run only when it may hold a job', () => {
+  test('never skips a run holding the id, however the file spells it', async () => {
+    const jobId = string(
+      constantFrom('4', '2', 'a', '/', '\u00e9', '"', '\\', '\u0007', '\u{1f600}'),
+      {
+        minLength: 1,
+        maxLength: 3,
+      },
+    );
+    await forAll(
+      record({
+        jobIds: array(jobId, { minLength: 1, maxLength: 4 }),
+        spelling: constantFrom('plain', 'escaped slashes', 'escaped non-ASCII'),
+      }),
+      async ({ jobIds, spelling }) => {
+        const paths = await runSpelled(jobIds, spelling);
+        for (const id of jobIds) {
+          const run = await readRunIfItMayHold(paths, 'legacy', id);
+          expect(run?.jobs.map((job) => job.jobId)).toEqual(jobIds);
+        }
+      },
+      { runs: 80 },
+    );
+  });
+
+  test('skips a run that never names the id', async () => {
+    const paths = await runSpelled(['42', '4210'], 'plain');
+    expect(await readRunIfItMayHold(paths, 'legacy', '421')).toBeNull();
+  });
+
+  test('fails like readRun on a missing run or a corrupt one that names the id', async () => {
+    const paths = await runsIn(legacy);
+    await writeFile(join(paths.runsDir, 'corrupt.json'), '{"jobs": [{"jobId": "1"', 'utf-8');
+    await expect(readRunIfItMayHold(paths, 'missing', '1')).rejects.toThrow('Run not found');
+    await expect(readRunIfItMayHold(paths, 'corrupt', '1')).rejects.toThrow('Run not found');
   });
 });

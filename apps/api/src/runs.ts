@@ -211,9 +211,17 @@ function normalizeRun(parsed: unknown): PersistedRun | null {
   };
 }
 
+function tryParseRun(text: string): PersistedRun | null {
+  try {
+    return normalizeRun(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
 async function tryReadRunFile(filePath: string): Promise<PersistedRun | null> {
   try {
-    return normalizeRun(JSON.parse(await readFile(filePath, 'utf-8')));
+    return tryParseRun(await readFile(filePath, 'utf-8'));
   } catch {
     return null;
   }
@@ -239,6 +247,28 @@ function runFile(paths: AppPaths, runId: string): string {
 
 export async function readRun(paths: AppPaths, runId: string): Promise<PersistedRun> {
   const output = await tryReadRunFile(runFile(paths, runId));
+  if (!output) throw new RunNotFoundError(runId);
+  return output;
+}
+
+function mayHoldJob(raw: Buffer, jobId: string): boolean {
+  return (
+    raw.includes(JSON.stringify(jobId)) ||
+    raw.includes('\\u') ||
+    (jobId.includes('/') && raw.includes('\\/'))
+  );
+}
+
+export async function readRunIfItMayHold(
+  paths: AppPaths,
+  runId: string,
+  jobId: string,
+): Promise<PersistedRun | null> {
+  const raw = await readFile(runFile(paths, runId)).catch(() => {
+    throw new RunNotFoundError(runId);
+  });
+  if (!mayHoldJob(raw, jobId)) return null;
+  const output = tryParseRun(raw.toString('utf-8'));
   if (!output) throw new RunNotFoundError(runId);
   return output;
 }
