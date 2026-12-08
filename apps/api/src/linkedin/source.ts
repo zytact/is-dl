@@ -45,8 +45,6 @@ async function scrape(
     });
 
     checkAbort(signal);
-    await waitOrAbort(signal, 3000);
-
     await debugShot(ctx, session.page, 'debug-initial-page.png');
 
     const jobs: JobListing[] = [];
