@@ -55,7 +55,6 @@ function toggle(values: FlagValues, flag: string): boolean | undefined {
   return undefined;
 }
 
-/** Each search flag is its config key, except `--out` and `--source`, and a boolean also has a `--no-` form. */
 function flagLayer(values: FlagValues): SearchLayer {
   const fields: Record<string, unknown> = { debug: toggle(values, 'debug') };
   for (const [key, type] of Object.entries(SEARCH_FIELDS)) {

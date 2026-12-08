@@ -179,7 +179,6 @@ const REQUIREMENT_HEADERS = [
   /what you'll need:?\s*/i,
 ];
 
-/** The text after the first requirements header, up to the next section or 1000 characters. */
 function extractRequirements(descriptionText: string | null): string | null {
   if (!descriptionText) return null;
 

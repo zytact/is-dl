@@ -27,8 +27,7 @@ type BaseDirs = Pick<AppPaths, 'config' | 'data' | 'state' | 'cache'>;
 
 /**
  * XDG variables win on every platform when set, because developers who set them
- * expect them to be honoured. Otherwise each OS gets its native locations, which
- * already end in the app name.
+ * expect them to be honoured. Otherwise each OS gets its native locations.
  */
 function baseDirs(env: NodeJS.ProcessEnv, home: string, os: NodeJS.Platform): BaseDirs {
   const native = nativeBaseDirs(home, env, os);

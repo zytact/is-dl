@@ -14,7 +14,6 @@ export function finiteNumber(value: unknown): number | null {
 
 export const CURRENCY: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR' };
 
-/** A job board's internal format moved, so the reader names the field it could not find. */
 export function boardFormatError(board: string, url: string, missing: string): CliError {
   return new CliError(
     'ERROR',

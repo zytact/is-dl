@@ -333,7 +333,6 @@ function nodeRequestToFetchRequest(req: IncomingMessage, signal: AbortSignal) {
   return new Request(url, init);
 }
 
-/** Every response, the stream and the errors included, is open to any origin. */
 async function writeFetchResponse(res: ServerResponse, response: Response) {
   res.statusCode = response.status;
   res.setHeader('Access-Control-Allow-Origin', '*');

@@ -57,10 +57,6 @@ export function waitOrAbort(signal: AbortSignal | undefined, ms: number): Promis
   });
 }
 
-/**
- * The known and blocked checks every source runs while paging, so a skipped job
- * never takes a slot under the limit, and the counts it reports.
- */
 export interface SourceGate {
   skip(jobId: string | null, companyName: string | null): boolean;
   report(onLog: (msg: string) => void): void;

@@ -22,7 +22,6 @@ export class RunNotFoundError extends CliError {
   }
 }
 
-/** Fields a run file written by an older version can lack. */
 type AddedJobFields = 'source' | 'aiAgentSignals' | 'pay' | 'locationConflict';
 type AddedMetaFields = 'sources' | 'aiAgentSummary' | 'paySummary';
 
@@ -165,8 +164,8 @@ export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
   for (const file of files) {
     const runId = runIdFromFilename(file);
     const cached = indexed.get(runId);
-    // An entry whose meta is missing or partial predates the cache carrying it.
-    // Reading the file is what the caller would otherwise do for every run, every time.
+    // An entry with no meta predates the cache carrying it. Reading the file is
+    // what the caller would otherwise do for every run, every time.
     if (cached?.meta && isCurrentMeta(cached.meta)) {
       summaries.push({ ...cached, meta: cached.meta });
       continue;
@@ -189,12 +188,6 @@ async function tryWriteIndex(paths: AppPaths, runs: RunSummary[]): Promise<void>
   }
 }
 
-/**
- * Fills what an older run file lacks, so a read run holds what `PersistedRun`
- * says. A missing `sources` becomes an explicit null, since nothing can
- * reconstruct it. Jobs from before multi-source search name no source, and
- * every such run searched the one board `meta.source` names, LinkedIn.
- */
 function normalizeRun(parsed: unknown): PersistedRun | null {
   if (!isRecord(parsed) || !isRecord(parsed.meta) || !Array.isArray(parsed.jobs)) return null;
   const run = parsed as { meta: StoredMeta; jobs: StoredJob[] };

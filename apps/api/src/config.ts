@@ -131,10 +131,7 @@ export const SEARCH_FIELDS = {
 
 type SearchFieldKey = keyof typeof SEARCH_FIELDS;
 
-/**
- * `keywords` as a global default would silently run the wrong search, so only
- * a profile or a flag can set it, never the top level of a file or the env.
- */
+/** `keywords` as a global default would silently run the wrong search. */
 const NOT_GLOBAL: ReadonlySet<string> = new Set<SearchFieldKey>(['keywords']);
 
 export function camel(key: string): string {
@@ -185,10 +182,6 @@ function readSearchLayer(
   return searchLayer(layer);
 }
 
-/**
- * Every layer passes through here, so a `SearchLayer` only ever holds known
- * sources, each once, and a known Unstop opportunity.
- */
 export function searchLayer(fields: Record<string, unknown>): SearchLayer {
   if (Array.isArray(fields.sources)) checkSources(fields.sources);
   const opportunity = fields.unstopOpportunity;
@@ -359,7 +352,6 @@ function parseBoolean(raw: string, label: string, code: ExitCodeName): boolean {
   throw new CliError(code, `${label} must be a boolean, got "${raw}".`);
 }
 
-/** A comma-joined list, trimmed, with empty items dropped. Every layer writes a list this way. */
 export function splitList(raw: string): string[] {
   return raw
     .split(',')
@@ -369,10 +361,6 @@ export function splitList(raw: string): string[] {
 
 export type ConfigValue = string | number | boolean | string[];
 
-/**
- * One field read from text, which is how the env, the CLI and `config set`
- * supply it. `label` is how the caller names the field in an error.
- */
 export function parseField(
   type: FieldType,
   raw: string,
@@ -395,7 +383,6 @@ function compact<T extends object>(layer: T): T {
   return Object.fromEntries(Object.entries(layer).filter(([, v]) => v !== undefined)) as T;
 }
 
-/** `IS_DL_` and the config key in upper snake case, as in `IS_DL_REMOTE_ONLY`. */
 function envSearchLayer(env: NodeJS.ProcessEnv): SearchLayer {
   const fields: Record<string, unknown> = {};
   for (const [key, type] of Object.entries(SEARCH_FIELDS)) {

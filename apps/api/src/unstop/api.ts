@@ -57,7 +57,6 @@ const isString = (value: unknown) => typeof value === 'string';
 
 const isRecordList = (value: unknown) => Array.isArray(value) && value.every(isRecord);
 
-/** Checks every field the mapper reads, so a changed payload fails here and not deep in mapping. */
 function isUnstopItem(value: unknown): value is UnstopItem {
   return (
     isRecord(value) &&
@@ -92,7 +91,7 @@ function parsePage(body: unknown, url: string): UnstopPage {
   }
   const items = payload.data;
   if (!items.every(isUnstopItem)) {
-    throw boardFormatError('Unstop', url, 'readable "id" and "title" on every listing');
+    throw boardFormatError('Unstop', url, 'readable fields on every listing');
   }
   return {
     items,
