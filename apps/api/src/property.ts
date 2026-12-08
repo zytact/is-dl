@@ -194,7 +194,7 @@ export async function forAll<T>(
     const shrunk = await shrink(tree, outcome.error, property);
     const reason = shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
     throw new Error(
-      `Property failed on run ${run} of ${runs} with seed ${SEED}. Shrunk in ${shrunk.steps} steps to:\n${inspect(shrunk.value, { depth: null })}\n\n${reason}`,
+      `Property failed on run ${run} of ${runs}. Shrunk in ${shrunk.steps} steps to:\n${inspect(shrunk.value, { depth: null })}\n\n${reason}`,
       { cause: shrunk.error },
     );
   }

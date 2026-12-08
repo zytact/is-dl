@@ -37,8 +37,7 @@ export interface NewNote extends JobRef, Omit<NoteFields, 'createdAt'> {
 
 /**
  * The parts of a note an edit may replace. Everything else is carried over unchanged.
- * No field is nullable: an edit sets a value or says nothing, and there is no way to
- * clear a url back to nothing, because a note that came from somewhere still did.
+ * No field is nullable: an edit sets a value or says nothing.
  */
 export interface NoteEdit {
   title?: string;
