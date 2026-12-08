@@ -7,8 +7,6 @@
     "dev:serve": "vite --host",
     "start:serve": "vite preview",
     "build": "tsc -b && vite build",
-    "lint": "vp lint",
-    "format": "vp fmt",
     "typecheck": "tsc -b"
   },
   "dependencies": {
