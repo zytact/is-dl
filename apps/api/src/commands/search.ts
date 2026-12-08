@@ -1,13 +1,19 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildCtx, type CliBase } from '../cli-context.ts';
-import { resolveSearch, type SearchLayer } from '../config.ts';
+import {
+  camel,
+  parseField,
+  resolveSearch,
+  SEARCH_FIELDS,
+  type SearchLayer,
+  searchLayer,
+} from '../config.ts';
 import { CliError } from '../errors.ts';
 import { migrateLegacySession } from '../linkedin/browser.ts';
 import { newRunId, saveRun, writeRunTo } from '../runs.ts';
 import { search } from '../search.ts';
-import type { JobSource } from '../types.ts';
-import { GLOBAL_OPTIONS, readNumberFlag, usage } from './shared.ts';
+import { GLOBAL_OPTIONS, usage } from './shared.ts';
 
 const SEARCH_OPTIONS = {
   keywords: { type: 'string', short: 'k' },
@@ -41,17 +47,25 @@ const SEARCH_OPTIONS = {
   'wellfound-max-experience': { type: 'string' },
 } as const;
 
-function toggle(on: boolean | undefined, off: boolean | undefined): boolean | undefined {
-  if (off) return false;
-  if (on) return true;
+type FlagValues = Record<string, string | boolean | undefined>;
+
+function toggle(values: FlagValues, flag: string): boolean | undefined {
+  if (values[`no-${flag}`]) return false;
+  if (values[flag]) return true;
   return undefined;
 }
 
-function csv(value: string | undefined): string[] | undefined {
-  return value
-    ?.split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
+/** Each search flag is its config key, except `--out` and `--source`, and a boolean also has a `--no-` form. */
+function flagLayer(values: FlagValues): SearchLayer {
+  const fields: Record<string, unknown> = { debug: toggle(values, 'debug') };
+  for (const [key, type] of Object.entries(SEARCH_FIELDS)) {
+    const flag = key === 'out-dir' ? 'out' : key === 'sources' ? 'source' : key;
+    const raw = values[flag];
+    if (type === 'boolean') fields[camel(key)] = toggle(values, flag);
+    else if (typeof raw === 'string')
+      fields[camel(key)] = parseField(type, raw, `--${flag}`, 'USAGE');
+  }
+  return searchLayer(fields);
 }
 
 export async function searchCommand(base: CliBase, argv: string[]): Promise<void> {
@@ -60,38 +74,7 @@ export async function searchCommand(base: CliBase, argv: string[]): Promise<void
   );
 
   const ctx = await buildCtx(base, values);
-  const flags: SearchLayer = {
-    keywords: values.keywords,
-    location: values.location,
-    limit: readNumberFlag(values.limit, '--limit'),
-    experienceLevel: csv(values['experience-level']),
-    jobType: csv(values['job-type']),
-    postedWithin: values['posted-within'],
-    blockedCompanies: csv(values['blocked-companies']),
-    remoteOnly: toggle(values['remote-only'], values['no-remote-only']),
-    headless: toggle(values.headless, values['no-headless']),
-    cdp: values.cdp,
-    outDir: values.out,
-    debug: toggle(values.debug, values['no-debug']),
-    timeout: readNumberFlag(values.timeout, '--timeout'),
-    sources: csv(values.source) as JobSource[] | undefined,
-    unstopOpportunity: values['unstop-opportunity'] as SearchLayer['unstopOpportunity'],
-    unstopRoles: csv(values['unstop-roles']),
-    ycombinatorRoles: csv(values['ycombinator-roles']),
-    ycombinatorMaxExperience: readNumberFlag(
-      values['ycombinator-max-experience'],
-      '--ycombinator-max-experience',
-    ),
-    ycombinatorSkipUsOnly: toggle(
-      values['ycombinator-skip-us-only'],
-      values['no-ycombinator-skip-us-only'],
-    ),
-    wellfoundRoles: csv(values['wellfound-roles']),
-    wellfoundMaxExperience: readNumberFlag(
-      values['wellfound-max-experience'],
-      '--wellfound-max-experience',
-    ),
-  };
+  const flags = flagLayer(values);
 
   const profile = values.profile ?? ctx.env.IS_DL_PROFILE;
   const settings = resolveSearch({ config: ctx.config, env: ctx.env, flags, profile });

@@ -6,6 +6,7 @@ import type { CliBase } from './cli-context.ts';
 import { CliError, ExitCode } from './errors.ts';
 import { resolvePaths } from './paths.ts';
 import { updateNotice } from './update.ts';
+import { isRecord } from './parse.ts';
 
 /** Nearest package.json: `<root>/dist/` when packed, `<root>/apps/api/src/` under tsx. */
 function readVersion(): string {
@@ -14,14 +15,7 @@ function readVersion(): string {
     const candidate = join(dir, 'package.json');
     if (existsSync(candidate)) {
       const pkg: unknown = JSON.parse(readFileSync(candidate, 'utf8'));
-      if (
-        typeof pkg === 'object' &&
-        pkg !== null &&
-        'version' in pkg &&
-        typeof pkg.version === 'string'
-      ) {
-        return pkg.version;
-      }
+      if (isRecord(pkg) && typeof pkg.version === 'string') return pkg.version;
       throw new Error(`${candidate} has no version field`);
     }
     const parent = dirname(dir);

@@ -32,7 +32,7 @@ interface BuildResult {
   variant: string;
   pdf: string;
   pages: number;
-  extraction: { ok: boolean; missing: string[] } | null;
+  extraction: { ok: boolean; missing: string[] };
 }
 
 async function buildOne(

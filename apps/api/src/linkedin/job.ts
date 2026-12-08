@@ -122,7 +122,7 @@ export async function extractJobDetailsFromView(
     await readText(descriptionBox, ctx),
     await readText(descriptionBox.locator(EXPAND_BUTTON_SELECTOR).last(), ctx),
   );
-  const requirementsText = extractRequirements(descriptionText, ctx);
+  const requirementsText = extractRequirements(descriptionText);
 
   return {
     source: 'linkedin',
@@ -173,42 +173,22 @@ async function readIfPresent(
   }
 }
 
-function extractRequirements(descriptionText: string | null, ctx: ScrapeContext): string | null {
+const REQUIREMENT_HEADERS = [
+  /requirements:?\s*/i,
+  /qualifications:?\s*/i,
+  /what you'll need:?\s*/i,
+];
+
+/** The text after the first requirements header, up to the next section or 1000 characters. */
+function extractRequirements(descriptionText: string | null): string | null {
   if (!descriptionText) return null;
 
-  try {
-    // Look for common requirement section headers
-    const patterns = [
-      /requirements:?\s*/i,
-      /qualifications:?\s*/i,
-      /what you'll need:?\s*/i,
-      /minimum qualifications:?\s*/i,
-      /required qualifications:?\s*/i,
-    ];
-
-    for (const pattern of patterns) {
-      const match = descriptionText.match(pattern);
-      if (match && typeof match.index === 'number' && match[0]) {
-        // Extract text after the header (up to next major section or end)
-        const startIndex = match.index + match[0].length;
-        const remainingText = descriptionText.substring(startIndex);
-
-        // Try to find next major section
-        const nextSectionMatch = remainingText.match(/\n\n[A-Z][a-z]+:?\s*\n/);
-        const endIndex =
-          nextSectionMatch && typeof nextSectionMatch.index === 'number'
-            ? nextSectionMatch.index
-            : Math.min(remainingText.length, 1000);
-
-        return remainingText.substring(0, endIndex).trim();
-      }
-    }
-
-    return null;
-  } catch (error) {
-    if (ctx.debug) {
-      ctx.onLog(`Error extracting requirements: ${String(error)}`);
-    }
-    return null;
+  for (const header of REQUIREMENT_HEADERS) {
+    const match = header.exec(descriptionText);
+    if (!match) continue;
+    const remainingText = descriptionText.slice(match.index + match[0].length);
+    const nextSection = /\n\n[A-Z][a-z]+:?\s*\n/.exec(remainingText);
+    return remainingText.slice(0, nextSection?.index ?? 1000).trim();
   }
+  return null;
 }

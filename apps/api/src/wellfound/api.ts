@@ -1,4 +1,5 @@
 import { CliError } from '../errors.ts';
+import { boardFormatError, finiteNumber, isRecord, text } from '../parse.ts';
 
 export const WF_ORIGIN = 'https://wellfound.com';
 
@@ -45,11 +46,8 @@ export function searchPageUrl(role: string, place: Place, page: number): string 
   return `${WF_ORIGIN}${path}${page > 1 ? `?page=${page}` : ''}`;
 }
 
-function formatError(url: string, missing: string): CliError {
-  return new CliError(
-    'ERROR',
-    `Wellfound's page at ${url} has no ${missing}. Wellfound may have changed its page format.`,
-  );
+function formatError(url: string, missing: string) {
+  return boardFormatError('Wellfound', url, missing);
 }
 
 function blockedError(url: string, reason: string): CliError {
@@ -59,20 +57,8 @@ function blockedError(url: string, reason: string): CliError {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
 function texts(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.flatMap((item) => text(item) ?? []))] : [];
-}
-
-function count(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 /** Apollo normalizes nested objects into `{ __ref: "Type:id" }` pointers. */
@@ -98,13 +84,13 @@ function readListing(
     title: text(value.title),
     description: text(value.description),
     jobType: text(value.jobType),
-    liveStartAt: count(value.liveStartAt),
+    liveStartAt: finiteNumber(value.liveStartAt),
     locationNames: texts(value.locationNames),
     remote: value.remote === true,
     acceptedRemoteLocationNames: texts(value.acceptedRemoteLocationNames),
     compensation: text(value.compensation),
-    yearsExperienceMin: count(value.yearsExperienceMin),
-    yearsExperienceMax: count(value.yearsExperienceMax),
+    yearsExperienceMin: finiteNumber(value.yearsExperienceMin),
+    yearsExperienceMax: finiteNumber(value.yearsExperienceMax),
     companyName: text(startup.name),
     companySlug: companySlug && /^[a-z0-9-]+$/.test(companySlug) ? companySlug : null,
     companyConcept: text(startup.highConcept),
@@ -157,7 +143,7 @@ export function parseSearchPage(html: string, url: string): WfPage {
       return listing;
     });
   });
-  return { listings, pageCount: count(results.pageCount) ?? 1 };
+  return { listings, pageCount: finiteNumber(results.pageCount) ?? 1 };
 }
 
 /**

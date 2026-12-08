@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
-import { CliError } from './errors.ts';
+import { CliError, type ExitCodeName } from './errors.ts';
+import { isRecord } from './parse.ts';
 import { expandHome } from './paths.ts';
 import {
   isJobSource,
@@ -13,7 +14,7 @@ import {
   type UnstopOpportunity,
 } from './types.ts';
 
-export const PROJECT_CONFIG_NAME = '.is-dl.toml';
+const PROJECT_CONFIG_NAME = '.is-dl.toml';
 
 export interface SearchSettings {
   keywords: string;
@@ -130,8 +131,11 @@ export const SEARCH_FIELDS = {
 
 type SearchFieldKey = keyof typeof SEARCH_FIELDS;
 
-/** `keywords` as a global default would silently run the wrong search. */
-const TOP_LEVEL_FORBIDDEN: readonly SearchFieldKey[] = ['keywords'];
+/**
+ * `keywords` as a global default would silently run the wrong search, so only
+ * a profile or a flag can set it, never the top level of a file or the env.
+ */
+const NOT_GLOBAL: ReadonlySet<string> = new Set<SearchFieldKey>(['keywords']);
 
 export function camel(key: string): string {
   return key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -163,7 +167,7 @@ function readSearchLayer(
     }
 
     const fieldKey = key as SearchFieldKey;
-    if (!allowKeywords && TOP_LEVEL_FORBIDDEN.includes(fieldKey)) {
+    if (!allowKeywords && NOT_GLOBAL.has(key)) {
       throw new CliError(
         'CONFIG',
         `"${key}" is only allowed inside a profile, not at the top level of ${where}.`,
@@ -178,12 +182,28 @@ function readSearchLayer(
     layer[camel(key)] = value;
   }
 
-  return layer as SearchLayer;
+  return searchLayer(layer);
+}
+
+/**
+ * Every layer passes through here, so a `SearchLayer` only ever holds known
+ * sources, each once, and a known Unstop opportunity.
+ */
+export function searchLayer(fields: Record<string, unknown>): SearchLayer {
+  if (Array.isArray(fields.sources)) checkSources(fields.sources);
+  const opportunity = fields.unstopOpportunity;
+  if (typeof opportunity === 'string' && !isUnstopOpportunity(opportunity)) {
+    throw new CliError(
+      'CONFIG',
+      `Unknown Unstop opportunity "${opportunity}". Use one of: ${UNSTOP_OPPORTUNITIES.join(', ')}`,
+    );
+  }
+  return fields;
 }
 
 function readServe(raw: unknown, where: string): Partial<ServeSettings> {
   if (raw === undefined) return {};
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new CliError('CONFIG', `"serve" in ${where} must be a table.`);
   }
 
@@ -202,7 +222,7 @@ function readServe(raw: unknown, where: string): Partial<ServeSettings> {
 
 function readResume(raw: unknown, where: string): Partial<ResumeSettings> {
   if (raw === undefined) return {};
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new CliError('CONFIG', `"resume" in ${where} must be a table.`);
   }
 
@@ -219,16 +239,14 @@ function readResume(raw: unknown, where: string): Partial<ResumeSettings> {
 
 function readProfiles(raw: unknown, where: string): Record<string, SearchLayer> {
   if (raw === undefined) return {};
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new CliError('CONFIG', `"profiles" in ${where} must be a table.`);
-  }
+  if (!isRecord(raw)) throw new CliError('CONFIG', `"profiles" in ${where} must be a table.`);
 
   const profiles: Record<string, SearchLayer> = {};
   for (const [name, value] of Object.entries(raw)) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       throw new CliError('CONFIG', `Profile "${name}" in ${where} must be a table.`);
     }
-    profiles[name] = readSearchLayer(value as Record<string, unknown>, `profile "${name}"`, true);
+    profiles[name] = readSearchLayer(value, `profile "${name}"`, true);
   }
   return profiles;
 }
@@ -242,20 +260,17 @@ export function parseConfigLayer(text: string, where: string): ConfigLayer {
     throw new CliError('CONFIG', `Could not parse ${where}: ${message}`);
   }
 
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new CliError('CONFIG', `${where} must be a TOML table.`);
-  }
+  if (!isRecord(raw)) throw new CliError('CONFIG', `${where} must be a TOML table.`);
 
-  const record = raw as Record<string, unknown>;
   return {
-    base: readSearchLayer(record, where, false),
-    profiles: readProfiles(record.profiles, where),
-    serve: readServe(record.serve, where),
-    resume: readResume(record.resume, where),
+    base: readSearchLayer(raw, where, false),
+    profiles: readProfiles(raw.profiles, where),
+    serve: readServe(raw.serve, where),
+    resume: readResume(raw.resume, where),
   };
 }
 
-export function findProjectConfig(startDir: string): string | null {
+function findProjectConfig(startDir: string): string | null {
   let dir = resolve(startDir);
   for (;;) {
     const candidate = join(dir, PROJECT_CONFIG_NAME);
@@ -318,14 +333,6 @@ function envString(env: NodeJS.ProcessEnv, key: string): string | undefined {
   return value && value.trim() ? value : undefined;
 }
 
-function envBool(env: NodeJS.ProcessEnv, key: string): boolean | undefined {
-  const value = envString(env, key)?.toLowerCase();
-  if (value === undefined) return undefined;
-  if (['1', 'true', 'yes', 'on'].includes(value)) return true;
-  if (['0', 'false', 'no', 'off'].includes(value)) return false;
-  throw new CliError('CONFIG', `IS_DL_${key} must be a boolean, got "${value}".`);
-}
-
 export function parseDecimal(raw: string): number | undefined {
   if (!/^-?\d+(?:\.\d+)?$/.test(raw)) return undefined;
   const value = Number(raw);
@@ -339,54 +346,71 @@ export function requireCount(value: number, flag: string): number {
   return value;
 }
 
-function envNumber(env: NodeJS.ProcessEnv, key: string): number | undefined {
-  const value = envString(env, key);
-  if (value === undefined) return undefined;
-  const parsed = parseDecimal(value);
-  if (parsed === undefined) {
-    throw new CliError('CONFIG', `IS_DL_${key} must be a number, got "${value}".`);
-  }
+export function parseNumber(raw: string, label: string, code: ExitCodeName): number {
+  const parsed = parseDecimal(raw);
+  if (parsed === undefined) throw new CliError(code, `${label} must be a number, got "${raw}".`);
   return parsed;
 }
 
-function envList(env: NodeJS.ProcessEnv, key: string): string[] | undefined {
-  return envString(env, key)
-    ?.split(',')
+function parseBoolean(raw: string, label: string, code: ExitCodeName): boolean {
+  const word = raw.toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(word)) return true;
+  if (['0', 'false', 'no', 'off'].includes(word)) return false;
+  throw new CliError(code, `${label} must be a boolean, got "${raw}".`);
+}
+
+/** A comma-joined list, trimmed, with empty items dropped. Every layer writes a list this way. */
+export function splitList(raw: string): string[] {
+  return raw
+    .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+export type ConfigValue = string | number | boolean | string[];
+
+/**
+ * One field read from text, which is how the env, the CLI and `config set`
+ * supply it. `label` is how the caller names the field in an error.
+ */
+export function parseField(
+  type: FieldType,
+  raw: string,
+  label: string,
+  code: ExitCodeName,
+): ConfigValue {
+  switch (type) {
+    case 'number':
+      return parseNumber(raw, label, code);
+    case 'boolean':
+      return parseBoolean(raw, label, code);
+    case 'string[]':
+      return splitList(raw);
+    case 'string':
+      return raw;
+  }
 }
 
 function compact<T extends object>(layer: T): T {
   return Object.fromEntries(Object.entries(layer).filter(([, v]) => v !== undefined)) as T;
 }
 
-export function envSearchLayer(env: NodeJS.ProcessEnv): SearchLayer {
-  return compact({
-    location: envString(env, 'LOCATION'),
-    limit: envNumber(env, 'LIMIT'),
-    experienceLevel: envList(env, 'EXPERIENCE_LEVEL'),
-    jobType: envList(env, 'JOB_TYPE'),
-    postedWithin: envString(env, 'POSTED_WITHIN'),
-    blockedCompanies: envList(env, 'BLOCKED_COMPANIES'),
-    remoteOnly: envBool(env, 'REMOTE_ONLY'),
-    headless: envBool(env, 'HEADLESS'),
-    cdp: envString(env, 'CDP'),
-    outDir: envString(env, 'OUT_DIR'),
-    timeout: envNumber(env, 'TIMEOUT'),
-    sources: envList(env, 'SOURCES') as JobSource[] | undefined,
-    unstopOpportunity: envString(env, 'UNSTOP_OPPORTUNITY') as UnstopOpportunity | undefined,
-    unstopRoles: envList(env, 'UNSTOP_ROLES'),
-    ycombinatorRoles: envList(env, 'YCOMBINATOR_ROLES'),
-    ycombinatorMaxExperience: envNumber(env, 'YCOMBINATOR_MAX_EXPERIENCE'),
-    ycombinatorSkipUsOnly: envBool(env, 'YCOMBINATOR_SKIP_US_ONLY'),
-    wellfoundRoles: envList(env, 'WELLFOUND_ROLES'),
-    wellfoundMaxExperience: envNumber(env, 'WELLFOUND_MAX_EXPERIENCE'),
-  });
+/** `IS_DL_` and the config key in upper snake case, as in `IS_DL_REMOTE_ONLY`. */
+function envSearchLayer(env: NodeJS.ProcessEnv): SearchLayer {
+  const fields: Record<string, unknown> = {};
+  for (const [key, type] of Object.entries(SEARCH_FIELDS)) {
+    if (NOT_GLOBAL.has(key)) continue;
+    const name = key.toUpperCase().replaceAll('-', '_');
+    const raw = envString(env, name);
+    if (raw !== undefined) fields[camel(key)] = parseField(type, raw, `IS_DL_${name}`, 'CONFIG');
+  }
+  return searchLayer(fields);
 }
 
-export function envServeLayer(env: NodeJS.ProcessEnv): Partial<ServeSettings> {
+function envServeLayer(env: NodeJS.ProcessEnv): Partial<ServeSettings> {
+  const port = envString(env, 'SERVE_PORT');
   return compact({
-    port: envNumber(env, 'SERVE_PORT'),
+    port: port === undefined ? undefined : parseNumber(port, 'IS_DL_SERVE_PORT', 'CONFIG'),
     host: envString(env, 'SERVE_HOST'),
   });
 }
@@ -405,20 +429,14 @@ export function resolveResumeDir(input: ResolveResumeDirInput): string {
   return dir ? resolve(input.cwd, expandHome(dir, input.home)) : input.fallback;
 }
 
-/** Order is the caller's, duplicates are dropped, an unknown name is a config error. */
-function readSources(values: readonly string[]): JobSource[] {
-  const sources: JobSource[] = [];
-  for (const value of values) {
-    if (!isJobSource(value)) {
-      throw new CliError(
-        'CONFIG',
-        `Unknown source "${value}". Use one of: ${JOB_SOURCES.join(', ')}`,
-      );
-    }
-    if (!sources.includes(value)) sources.push(value);
+function checkSources(values: readonly unknown[]): void {
+  const unknown = values.find((value) => typeof value !== 'string' || !isJobSource(value));
+  if (unknown !== undefined) {
+    throw new CliError(
+      'CONFIG',
+      `Unknown source "${String(unknown)}". Use one of: ${JOB_SOURCES.join(', ')}`,
+    );
   }
-  if (!sources.length) throw new CliError('USAGE', 'At least one source is required.');
-  return sources;
 }
 
 export interface ResolveSearchInput {
@@ -464,15 +482,8 @@ export function resolveSearch(input: ResolveSearchInput): SearchSettings {
   if (!Number.isFinite(merged.timeout) || merged.timeout <= 0) {
     throw new CliError('USAGE', `--timeout must be a positive number, got "${merged.timeout}".`);
   }
-  merged.sources = readSources(merged.sources);
-
-  const opportunity: string = merged.unstopOpportunity;
-  if (!isUnstopOpportunity(opportunity)) {
-    throw new CliError(
-      'CONFIG',
-      `Unknown Unstop opportunity "${opportunity}". Use one of: ${UNSTOP_OPPORTUNITIES.join(', ')}`,
-    );
-  }
+  merged.sources = [...new Set(merged.sources)];
+  if (!merged.sources.length) throw new CliError('USAGE', 'At least one source is required.');
 
   checkRoles('Y Combinator', merged.ycombinatorRoles, merged.sources.includes('ycombinator'));
   checkRoles('Wellfound', merged.wellfoundRoles, merged.sources.includes('wellfound'));
@@ -534,31 +545,8 @@ function fieldTypeFor(keyPath: string[]): FieldType {
   throw new CliError('CONFIG', `Unknown config key "${keyPath.join('.')}".`);
 }
 
-export type ConfigValue = string | number | boolean | string[];
-
 export function coerceConfigValue(keyPath: string[], raw: string): ConfigValue {
-  const type = fieldTypeFor(keyPath);
-  switch (type) {
-    case 'number': {
-      const parsed = parseDecimal(raw);
-      if (parsed === undefined) {
-        throw new CliError('CONFIG', `"${keyPath.join('.')}" must be a number, got "${raw}".`);
-      }
-      return parsed;
-    }
-    case 'boolean': {
-      if (['true', '1', 'yes', 'on'].includes(raw.toLowerCase())) return true;
-      if (['false', '0', 'no', 'off'].includes(raw.toLowerCase())) return false;
-      throw new CliError('CONFIG', `"${keyPath.join('.')}" must be a boolean, got "${raw}".`);
-    }
-    case 'string[]':
-      return raw
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
-    default:
-      return raw;
-  }
+  return parseField(fieldTypeFor(keyPath), raw, `"${keyPath.join('.')}"`, 'CONFIG');
 }
 
 /** Writes one dotted key into the user config file, preserving the other keys. */
@@ -575,7 +563,7 @@ export async function writeUserConfigValue(
     const next = cursor[segment];
     if (next === undefined) {
       cursor[segment] = {};
-    } else if (typeof next !== 'object' || next === null || Array.isArray(next)) {
+    } else if (!isRecord(next)) {
       throw new CliError(
         'CONFIG',
         `Cannot set "${keyPath.join('.')}": "${segment}" is not a table.`,

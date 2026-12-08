@@ -249,8 +249,8 @@ export function detectAiAgentSignals(input: {
 export function summarizeAiAgentSignals(jobs: JobListing[]): AiAgentSummary {
   return jobs.reduce<AiAgentSummary>(
     (summary, job) => {
-      const confidence = job.aiAgentSignals?.confidence;
-      if (!job.aiAgentSignals?.detected || !confidence) return summary;
+      const { detected, confidence } = job.aiAgentSignals;
+      if (!detected || !confidence) return summary;
 
       summary.detectedCount += 1;
       if (confidence === 'high') summary.highCount += 1;

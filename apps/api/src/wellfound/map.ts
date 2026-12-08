@@ -1,11 +1,10 @@
 import { detectAiAgentSignals } from '../ai-agent-detector.ts';
 import { detectLocationConflict } from '../location-conflict.ts';
 import { relativeDay } from '../normalize.ts';
+import { CURRENCY } from '../parse.ts';
 import { classifyPay, TOKEN_CEILING_INR } from '../pay.ts';
 import type { JobListing, PayAmount, PayInfo } from '../types.ts';
 import { WF_ORIGIN, type WfListing } from './api.ts';
-
-const CURRENCY: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR' };
 
 /** `L` is a lakh and `Cr` a crore, the way Wellfound writes rupees. */
 const MAGNITUDE: Record<string, number> = { k: 1_000, m: 1_000_000, l: 100_000, cr: 10_000_000 };

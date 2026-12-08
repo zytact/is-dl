@@ -6,6 +6,7 @@ import { CliError } from './errors.ts';
 import { ensureDir, isSafeFileName } from './fs.ts';
 import type { AppPaths } from './paths.ts';
 import { JOB_SOURCES, type JobSource } from './types.ts';
+import { isRecord } from './parse.ts';
 
 export interface JobRef {
   source: JobSource;
@@ -68,11 +69,11 @@ export function jobNotesDir(paths: AppPaths, ref: JobRef): string {
   return join(paths.notesDir, ref.source, assertSafeId('Job', ref.jobId));
 }
 
-export function attachmentsDir(paths: AppPaths, ref: JobRef): string {
+function attachmentsDir(paths: AppPaths, ref: JobRef): string {
   return join(jobNotesDir(paths, ref), 'files');
 }
 
-export function noteFile(paths: AppPaths, ref: JobRef, noteId: string): string {
+function noteFile(paths: AppPaths, ref: JobRef, noteId: string): string {
   return join(jobNotesDir(paths, ref), `${assertSafeId('Note', noteId)}.md`);
 }
 
@@ -110,7 +111,7 @@ export function titleFromBody(body: string): string {
 
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 
-export function serializeNote(note: NoteFields): string {
+function serializeNote(note: NoteFields): string {
   const front = stringifyYaml({
     title: note.title,
     url: note.url,
@@ -133,7 +134,7 @@ export function parseNote(ref: JobRef, id: string, file: string, text: string): 
   if (match) {
     const yaml = match[0].replace(/^---\r?\n/, '').replace(/---\r?\n$/, '');
     const parsed: unknown = parseYaml(yaml);
-    if (typeof parsed === 'object' && parsed !== null) front = parsed as Record<string, unknown>;
+    if (isRecord(parsed)) front = parsed;
   }
   return {
     ...ref,
@@ -153,7 +154,7 @@ export function noteMeta(note: Note): NoteMeta {
   return meta;
 }
 
-export function byNewest(a: NoteMeta, b: NoteMeta): number {
+function byNewest(a: NoteMeta, b: NoteMeta): number {
   if (a.createdAt === b.createdAt) return b.noteId.localeCompare(a.noteId);
   if (!a.createdAt) return 1;
   if (!b.createdAt) return -1;

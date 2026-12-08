@@ -29,7 +29,7 @@ function knownFilters(values: string[] | undefined, names: string[]): string[] {
  * `sortBy` parameters, so the filters become phrases. Without a location in
  * the text it falls back to the account's last searched location.
  */
-export function searchKeywords(query: SearchQuery, options: LinkedInOptions): string {
+function searchKeywords(query: SearchQuery, options: LinkedInOptions): string {
   const phrases = new Set([
     query.keywords.trim(),
     ...knownFilters(options.experienceLevel, EXPERIENCE_LEVELS),

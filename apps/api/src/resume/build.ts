@@ -92,7 +92,7 @@ async function run(
   });
 }
 
-export function tectonicMissing(): CliError {
+function tectonicMissing(): CliError {
   return new CliError(
     'DEPENDENCY',
     'tectonic not found. Install it from https://tectonic-typesetting.github.io/install.html ' +
