@@ -1,10 +1,21 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
 import { ensureDir } from './fs.ts';
+import { CliError } from './errors.ts';
 import type { AppPaths } from './paths.ts';
-import { knownJobKeys, listRuns, readRun, rebuildSeen, removeRun, saveRun } from './runs.ts';
+import { array, constantFrom, forAll, integer, map, oneOf, optional, record } from './property.ts';
+import {
+  knownJobKeys,
+  listRuns,
+  newRunId,
+  readRun,
+  rebuildSeen,
+  removeRun,
+  saveRun,
+} from './runs.ts';
 import { readSeen } from './seen.ts';
 import type { ScraperOutput } from './types.ts';
 
@@ -189,5 +200,103 @@ describe('removing a run', () => {
     for (const runId of ['index', 'Index', 'INDEX']) {
       await expect(removeRun(paths, runId)).rejects.toThrow(`Run not found: ${runId}`);
     }
+  });
+});
+
+const ledgerStep = oneOf(
+  map(array(integer(1, 6), { maxLength: 4 }), (jobIds) => ({ kind: 'save' as const, jobIds })),
+  constantFrom({ kind: 'lose the ledger' as const }),
+);
+
+describe('seen ledger properties', () => {
+  test('whatever order saves and a lost ledger come in, every saved job is known from its first run', async () => {
+    await forAll(
+      array(ledgerStep, { maxLength: 6 }),
+      async (steps) => {
+        const paths = await emptyStore();
+        const firstRun = new Map<string, string>();
+        for (const [day, step] of steps.entries()) {
+          if (step.kind === 'lose the ledger') {
+            await rm(paths.seenLog, { force: true });
+            continue;
+          }
+          const at = new Date(Date.UTC(2026, 7, day + 1));
+          const runId = newRunId(at);
+          for (const jobId of step.jobIds) {
+            if (!firstRun.has(`unstop:${jobId}`)) firstRun.set(`unstop:${jobId}`, runId);
+          }
+          await saveRun(paths, runId, output(at.toISOString(), step.jobIds.map(String)));
+        }
+
+        expect([...(await knownJobKeys(paths))].sort()).toEqual([...firstRun.keys()].sort());
+        const ledger = await readSeen(paths.seenLog);
+        for (const [key, runId] of firstRun) expect(ledger.get(key)?.runId).toBe(runId);
+      },
+      { runs: 40 },
+    );
+  });
+});
+
+describe('run file properties', () => {
+  test('a run file reads with sources as a list or null, or not at all', async () => {
+    const sourceRun = { source: 'unstop', status: 'ok', count: 1, error: null };
+    const runFile = oneOf(
+      constantFrom(null, 42, 'text', [], {}),
+      record({
+        meta: optional(
+          record({
+            query: constantFrom('developer'),
+            scrapedAt: constantFrom('2026-08-20T10:00:00.000Z'),
+            sources: optional(constantFrom(null, 'linkedin', 3, {}, [], [sourceRun])),
+          }),
+        ),
+        jobs: optional(constantFrom('jobs', {}, [], [{ source: 'unstop', jobId: '1' }])),
+      }),
+    );
+    await forAll(
+      runFile,
+      async (file) => {
+        const paths = await runsIn(file);
+        const readable =
+          typeof file === 'object' &&
+          file !== null &&
+          'meta' in file &&
+          file.meta !== undefined &&
+          Array.isArray(file.jobs);
+        let sources: unknown;
+        try {
+          sources = (await readRun(paths, 'legacy')).meta.sources;
+        } catch (error) {
+          expect(error).toBeInstanceOf(CliError);
+          expect(readable).toBe(false);
+          return;
+        }
+        expect(readable).toBe(true);
+        expect(sources === null || Array.isArray(sources)).toBe(true);
+      },
+      { runs: 60 },
+    );
+  });
+});
+
+describe('run index properties', () => {
+  test('no casing of the index file name reads, lists or removes as a run', async () => {
+    const casing = map(integer(0, 31), (mask) =>
+      Array.from('index', (char, i) => ((mask >> i) & 1 ? char.toUpperCase() : char)).join(''),
+    );
+    await forAll(
+      casing,
+      async (runId) => {
+        const paths = await runsIn(legacy);
+        const file = join(paths.runsDir, `${runId}.json`);
+        await writeFile(file, JSON.stringify(legacy), 'utf-8');
+
+        await expect(readRun(paths, runId)).rejects.toBeInstanceOf(CliError);
+        await expect(removeRun(paths, runId)).rejects.toBeInstanceOf(CliError);
+        expect(existsSync(file)).toBe(true);
+        expect((await listRuns(paths)).map((run) => run.runId)).toEqual(['legacy']);
+      },
+      { runs: 32 },
+    );
   });
 });

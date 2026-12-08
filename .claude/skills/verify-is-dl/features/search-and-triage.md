@@ -197,6 +197,7 @@ For multi-source behavior, prove each entry in `meta.sources[]`. Exit 0 alone is
 - The blocklist line is a log line. With `--json` it appears on stderr only when `--verbose` is also passed, and the saved run does not record the list.
 - LinkedIn reads a card's company from the card's second paragraph. If a blocked company shows up in the `Processing job` lines, that read has drifted, and the source drops the job after opening it instead.
 - `--out -` prints data but bypasses saved runs and the seen ledger.
+- `Continue` counts as the tool only when a coding tool such as Cursor, Copilot, VS Code or an IDE sits within 70 characters of it, as a whole word. `continue.dev` always counts. `mouse cursor` never counts, even when `mouse` falls just outside those 70 characters.
 - A LinkedIn pay pill is an amount per period in any currency, such as `30K GBP/yr`. It classifies the listing as `paid` ahead of anything the description says, and the rupee token ceiling does not apply to it.
 - LinkedIn exit 3 means a session is required: no `li_at`, or LinkedIn served its signed-out page. Replace it with `scripts/login.sh` in a TTY, or sign in in the `--cdp` browser.
 - A rejected `li_at` passes doctor, since doctor only reads the cookie. The first search that meets the signed-out page makes LinkedIn delete it, and doctor fails after that.

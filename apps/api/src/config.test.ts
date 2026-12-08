@@ -5,14 +5,29 @@ import { beforeEach, describe, expect, test } from 'vite-plus/test';
 import {
   coerceConfigValue,
   DEFAULT_SEARCH,
+  DEFAULT_SERVE,
   type LoadedConfig,
   loadConfig,
   parseConfigLayer,
+  parseDecimal,
+  requireCount,
   resolveResumeDir,
   resolveSearch,
   resolveServe,
 } from './config.ts';
 import { CliError } from './errors.ts';
+import {
+  array,
+  boolean,
+  constantFrom,
+  forAll,
+  integer,
+  map,
+  oneOf,
+  optional,
+  record,
+  string,
+} from './property.ts';
 
 const empty: LoadedConfig = { file: null, base: {}, profiles: {}, serve: {}, resume: {} };
 
@@ -251,5 +266,93 @@ describe('resume dir resolution', () => {
   test('an unknown resume key is a config error', async () => {
     await writeUser('[resume]\nfolder = "x"\n');
     await expect(loadConfig({ cwd: projectDir, userConfigFile })).rejects.toThrow(CliError);
+  });
+});
+
+const digit = constantFrom('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+
+function decimal(maxDigits: number) {
+  return map(
+    record({
+      negative: boolean,
+      whole: string(digit, { minLength: 1, maxLength: maxDigits }),
+      fraction: string(digit, { maxLength: 4 }),
+    }),
+    ({ negative, whole, fraction }) =>
+      `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`,
+  );
+}
+
+const portValue = oneOf(
+  integer(-2, 70000),
+  constantFrom(0, 1, 65535, 65536, 1.5, -0, Number.NaN, Number.POSITIVE_INFINITY),
+);
+
+function isPort(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 65535;
+}
+
+describe('number properties', () => {
+  test('a decimal reads as its own finite value, or not at all', async () => {
+    await forAll(decimal(400), (text) => {
+      const value = Number(text);
+      expect(parseDecimal(text)).toBe(Number.isFinite(value) ? value : undefined);
+    });
+  });
+
+  test('a decimal with anything else in it is not a number', async () => {
+    const junk = constantFrom(' ', '\t', '\n', 'e', 'E', 'x', 'b', 'o', '+', '_', ',');
+    await forAll(record({ text: decimal(6), junk, at: integer(0, 12) }), ({ text, junk, at }) => {
+      const cut = at % (text.length + 1);
+      expect(parseDecimal(`${text.slice(0, cut)}${junk}${text.slice(cut)}`)).toBeUndefined();
+    });
+  });
+
+  test('an accepted count takes that many items, and always at least one', async () => {
+    const count = oneOf(
+      integer(-3, 50),
+      map(integer(1, 99), (tenths) => tenths / 10),
+      constantFrom(-0, Number.NaN, Number.POSITIVE_INFINITY),
+    );
+    const items = array(integer(0, 9), { minLength: 1, maxLength: 60 });
+    await forAll(record({ count, items }), ({ count, items }) => {
+      let accepted: number;
+      try {
+        accepted = requireCount(count, '--limit');
+      } catch (error) {
+        expect(error).toBeInstanceOf(CliError);
+        expect(Number.isInteger(count) && count > 0).toBe(false);
+        return;
+      }
+      const taken = items.slice(0, accepted).length;
+      expect(taken).toBe(Math.min(accepted, items.length));
+      expect(taken).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  test('every serve port that resolves is one a socket can bind, taken from the highest layer', async () => {
+    const layers = record({
+      config: optional(portValue),
+      env: optional(map(portValue, String)),
+      flag: optional(portValue),
+    });
+    await forAll(layers, ({ config, env, flag }) => {
+      const envPort = env === undefined ? undefined : Number(env);
+      const given = [config, envPort, flag].filter((port) => port !== undefined);
+      let port: number;
+      try {
+        port = resolveServe(
+          { ...empty, serve: { port: config } },
+          env === undefined ? {} : { IS_DL_SERVE_PORT: env },
+          { port: flag },
+        ).port;
+      } catch (error) {
+        expect(error).toBeInstanceOf(CliError);
+        expect(given.every(isPort)).toBe(false);
+        return;
+      }
+      expect(isPort(port), `resolved port ${port}`).toBe(true);
+      expect(port).toBe(flag ?? envPort ?? config ?? DEFAULT_SERVE.port);
+    });
   });
 });

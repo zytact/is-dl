@@ -327,7 +327,9 @@ function envBool(env: NodeJS.ProcessEnv, key: string): boolean | undefined {
 }
 
 export function parseDecimal(raw: string): number | undefined {
-  return /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : undefined;
+  if (!/^-?\d+(?:\.\d+)?$/.test(raw)) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 export function requireCount(value: number, flag: string): number {

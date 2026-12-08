@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, test } from 'vite-plus/test';
 import { ensureDir } from './fs.ts';
 import {
@@ -9,6 +10,7 @@ import {
   listAttachments,
   listNotes,
   type NewNote,
+  type Note,
   noteId,
   parseNote,
   readNote,
@@ -19,6 +21,7 @@ import {
   writeNote,
 } from './notes.ts';
 import type { AppPaths } from './paths.ts';
+import { constantFrom, forAll, map, oneOf, record, type Sample, string } from './property.ts';
 
 async function notesPaths(): Promise<AppPaths> {
   const data = await mkdtemp(join(tmpdir(), 'is-dl-notes-'));
@@ -299,5 +302,71 @@ describe('parsing', () => {
     const parsed = parseNote(UNSTOP_4055, 'x', '/tmp/x.md', '---\ntitle: T\n---\n---\nBody.');
     expect(parsed.title).toBe('T');
     expect(parsed.body).toBe('---\nBody.');
+  });
+});
+
+const noteText = string(
+  constantFrom('a', 'Z', ' ', '\n', '---', ': ', '#', '"', "'", '- ', '{}', 'true', '1', '|'),
+  { minLength: 1, maxLength: 6 },
+);
+
+const fieldEdit = oneOf(
+  constantFrom({ kind: 'untouched' as const }, { kind: 'same' as const }),
+  map(noteText, (value) => ({ kind: 'new' as const, value })),
+);
+
+type FieldEdit = Sample<typeof fieldEdit>;
+
+function editedValue(edit: FieldEdit, current: string | null): string | undefined {
+  if (edit.kind === 'new') return edit.value;
+  return edit.kind === 'same' ? (current ?? undefined) : undefined;
+}
+
+function says(note: Note) {
+  return { title: note.title, url: note.url, body: note.body };
+}
+
+describe('note edit properties', () => {
+  test('an edit reports a change exactly when the note reads differently, and keeps what it set', async () => {
+    const plan = record({
+      title: noteText,
+      url: noteText,
+      body: noteText,
+      titleEdit: fieldEdit,
+      urlEdit: fieldEdit,
+      bodyEdit: fieldEdit,
+    });
+    await forAll(
+      plan,
+      async (plan) => {
+        const paths = await notesPaths();
+        const written = await writeNote(
+          paths,
+          note({ title: plan.title, url: plan.url, body: plan.body }),
+        );
+        const current = await readNote(paths, written, written.noteId);
+        if (plan.title.trim()) expect(current.title).toBe(plan.title);
+        if (plan.url.trim()) expect(current.url).toBe(plan.url);
+        expect(current.body).toBe(plan.body);
+
+        const edit = {
+          title: editedValue(plan.titleEdit, current.title),
+          url: editedValue(plan.urlEdit, current.url),
+          body: editedValue(plan.bodyEdit, current.body),
+        };
+        const before = await readFile(written.file, 'utf-8');
+
+        const { note: updated, changed } = await updateNote(paths, written, written.noteId, edit);
+
+        const after = await readNote(paths, written, written.noteId);
+        expect(says(after)).toEqual(says(updated));
+        expect(changed).toBe(!isDeepStrictEqual(says(after), says(current)));
+        if (!changed) expect(await readFile(written.file, 'utf-8')).toBe(before);
+        if (edit.title?.trim()) expect(after.title).toBe(edit.title);
+        if (edit.url?.trim()) expect(after.url).toBe(edit.url);
+        if (edit.body !== undefined) expect(after.body).toBe(edit.body);
+      },
+      { runs: 60 },
+    );
   });
 });

@@ -33,6 +33,8 @@ $D notes show "$JOB_ID" --source unstop --json >"$EV/note-show.json"
 NOTE_ID="$(node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(v.note.noteId)' "$EV/note-add.json")"
 $D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --title 'After the call' --json >"$EV/note-title-edit.json"
 $D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --file "$EV/note-input.md" --json >"$EV/note-unchanged.json"
+$D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --url ' ' --json >"$EV/note-blank-url.json"
+$D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --url ' ' --json >"$EV/note-blank-url-again.json"
 VISUAL='' EDITOR='sed -i s/first/next/' $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-editor.json"
 $D notes show "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-after.json"
 ```
@@ -41,7 +43,7 @@ $D notes show "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-afte
 
 `note-show.json` reports the note and attachment under `unstop:jobId`. The note file body exactly matches `note-input.md`, including the trailing spaces and final newline. The attached file is named `take-home.txt`, and a byte comparison with the input succeeds.
 
-The title edit keeps the body and file path. Repeating the original body returns `changed: false`. The TTY editor changes `first` to `next`, and the final note retains its id, path, creation date, and updated title.
+The title edit keeps the body and file path. Repeating the original body returns `changed: false`. The first blank `--url` returns `changed: true` and `url: null`, the second returns `changed: false`, and `notes show` agrees with both. The TTY editor changes `first` to `next`, and the final note retains its id, path, creation date, and updated title.
 
 ## Gotchas
 
@@ -50,5 +52,6 @@ The title edit keeps the body and file path. Repeating the original body returns
 - A title or URL-only edit leaves the body alone. Otherwise `--text` or `--file` supplies the body, a pipe supplies stdin, or a TTY opens `VISUAL` before `EDITOR`.
 - Use `drive.sh --tty` for full-session notes. `cli.sh --tty` uses separate CLI-only state. Python 3 and the chosen editor are prerequisites for the TTY recipe.
 - Editing a job with multiple notes requires `--note <noteId>`.
+- A blank `--title` or `--url` reads back as no value: the title falls back to the body's first line and the url to null. `changed` compares how the note reads before and after the edit, and the returned note is what the file now reads as.
 - Attachment names are sanitized rather than rejected.
 - Note ids and job ids accept only `[A-Za-z0-9._-]` because they become path segments.

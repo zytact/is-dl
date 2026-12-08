@@ -37,8 +37,7 @@ export interface NewNote extends JobRef, Omit<NoteFields, 'createdAt'> {
 
 /**
  * The parts of a note an edit may replace. Everything else is carried over unchanged.
- * No field is nullable: an edit sets a value or says nothing, and there is no way to
- * clear a url back to nothing, because a note that came from somewhere still did.
+ * No field is nullable: an edit sets a value or says nothing.
  */
 export interface NoteEdit {
   title?: string;
@@ -206,15 +205,16 @@ export async function updateNote(
   edit: NoteEdit,
 ): Promise<NoteUpdate> {
   const current = await readNote(paths, ref, id);
-  const note: Note = {
+  const text = serializeNote({
     ...current,
     title: edit.title ?? current.title,
     url: edit.url ?? current.url,
     body: edit.body ?? current.body,
-  };
+  });
+  const note = parseNote(ref, id, current.file, text);
   const changed =
     note.title !== current.title || note.url !== current.url || note.body !== current.body;
-  if (changed) await writeFile(note.file, serializeNote(note), 'utf-8');
+  if (changed) await writeFile(note.file, text, 'utf-8');
   return { note, changed };
 }
 

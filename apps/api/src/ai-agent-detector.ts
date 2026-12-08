@@ -371,8 +371,14 @@ function selectSnippets(sources: SourceText[], hits: MatchHit[]) {
   return snippets;
 }
 
+const NEAR_CHARS = 70;
+
 function nearMatch(text: string, index: number, pattern: RegExp): boolean {
-  return pattern.test(sliceAround(text, index, 140));
+  const start = index - NEAR_CHARS;
+  const end = index + NEAR_CHARS;
+  return text
+    .matchAll(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`))
+    .some((match) => match.index >= start && match.index + match[0].length <= end);
 }
 
 function sliceAround(text: string, index: number, size: number): string {
