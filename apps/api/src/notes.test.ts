@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, test } from 'vite-plus/test';
 import { ensureDir } from './fs.ts';
 import {
@@ -359,7 +360,7 @@ describe('note edit properties', () => {
 
         const after = await readNote(paths, written, written.noteId);
         expect(says(after)).toEqual(says(updated));
-        expect(changed).toBe(JSON.stringify(says(after)) !== JSON.stringify(says(current)));
+        expect(changed).toBe(!isDeepStrictEqual(says(after), says(current)));
         if (!changed) expect(await readFile(written.file, 'utf-8')).toBe(before);
         if (edit.title?.trim()) expect(after.title).toBe(edit.title);
         if (edit.url?.trim()) expect(after.url).toBe(edit.url);

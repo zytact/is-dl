@@ -156,6 +156,7 @@ describe('apps show properties', () => {
     await forAll(
       plan,
       async ({ logged, asked }) => {
+        vi.restoreAllMocks();
         const ctx = await base();
         for (const [day, jobSource] of logged.entries()) {
           await appendApplication(ctx.paths.applicationsLog, {
@@ -180,7 +181,6 @@ describe('apps show properties', () => {
         } else {
           await expect(shown).rejects.toBeInstanceOf(CliError);
         }
-        vi.restoreAllMocks();
       },
       { runs: 40 },
     );

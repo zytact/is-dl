@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/viewport"
-
 	"github.com/zytact/is-dl-tui/api"
 )
 
@@ -89,17 +87,18 @@ func expectedConsole(batches [][]api.SSEEvent) consoleState {
 			want.lines, rendered = append(want.lines, evt.Message), true
 		}
 	}
-	want.lines = tail(want.lines)
-	shown := viewport.New(76, 16)
+	want.lines = keepLast(want.lines)
+	shown := NewLogs()
+	shown.SetSize(80, 24)
 	if rendered {
-		shown.SetContent(strings.Join(want.lines, "\n"))
-		shown.GotoBottom()
+		shown.viewport.SetContent(strings.Join(want.lines, "\n"))
+		shown.viewport.GotoBottom()
 	}
-	want.view = shown.View()
+	want.view = shown.viewport.View()
 	return want
 }
 
-func tail(lines []string) []string {
+func keepLast(lines []string) []string {
 	return lines[max(0, len(lines)-maxLogLines):]
 }
 

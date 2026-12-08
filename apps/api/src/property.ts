@@ -1,22 +1,17 @@
 import { inspect } from 'node:util';
 
-export interface Shrinkable<T> {
+interface Shrinkable<T> {
   readonly value: T;
   shrinks(): Iterable<Shrinkable<T>>;
 }
 
-export type Random = () => number;
+type Random = () => number;
 
 export type Arbitrary<T> = (random: Random) => Shrinkable<T>;
 
 export type Sample<A> = A extends Arbitrary<infer T> ? T : never;
 
-export interface ForAllOptions {
-  runs?: number;
-  seed?: number;
-}
-
-const DEFAULT_SEED = 0x15d1;
+const SEED = 0x15d1;
 const MAX_SHRINK_ATTEMPTS = 2000;
 
 export function mulberry32(seed: number): Random {
@@ -189,9 +184,9 @@ async function shrink<T>(
 export async function forAll<T>(
   arbitrary: Arbitrary<T>,
   property: (value: T) => void | Promise<void>,
-  { runs = 100, seed = DEFAULT_SEED }: ForAllOptions = {},
+  { runs = 100 }: { runs?: number } = {},
 ): Promise<void> {
-  const random = mulberry32(seed);
+  const random = mulberry32(SEED);
   for (let run = 1; run <= runs; run++) {
     const tree = arbitrary(random);
     const outcome = await attempt(property, tree.value);
@@ -199,7 +194,7 @@ export async function forAll<T>(
     const shrunk = await shrink(tree, outcome.error, property);
     const reason = shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
     throw new Error(
-      `Property failed on run ${run} of ${runs} with seed ${seed}. Shrunk in ${shrunk.steps} steps to:\n${inspect(shrunk.value, { depth: null })}\n\n${reason}`,
+      `Property failed on run ${run} of ${runs} with seed ${SEED}. Shrunk in ${shrunk.steps} steps to:\n${inspect(shrunk.value, { depth: null })}\n\n${reason}`,
       { cause: shrunk.error },
     );
   }

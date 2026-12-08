@@ -377,7 +377,7 @@ function nearMatch(text: string, index: number, pattern: RegExp): boolean {
   const start = index - NEAR_CHARS;
   const end = index + NEAR_CHARS;
   return text
-    .matchAll(new RegExp(pattern, `${pattern.flags}g`))
+    .matchAll(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`))
     .some((match) => match.index >= start && match.index + match[0].length <= end);
 }
 
