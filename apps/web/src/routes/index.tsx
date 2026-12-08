@@ -2,13 +2,13 @@ import { Square, Terminal as TerminalIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ScraperForm, type ScraperFormData } from '../components/ScraperForm';
 import { TerminalLogs } from '../components/TerminalLogs';
+import { errorMessageOf } from '../api';
 import { appendLog, clearLogs, useScraperStream } from '../scraper-stream';
 
 export function TerminalPage() {
   const { logs, isScraping } = useScraperStream();
 
   const handleStartScrape = async (data: ScraperFormData) => {
-    console.log('Starting scrape with:', data);
     clearLogs();
     appendLog('[SYSTEM] Initializing extraction sequence...');
 
@@ -19,10 +19,7 @@ export function TerminalPage() {
         body: JSON.stringify(data),
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        appendLog(`[ERROR] Failed to start: ${result.error || response.statusText}`);
-      }
+      if (!response.ok) appendLog(`[ERROR] Failed to start: ${await errorMessageOf(response)}`);
     } catch (err) {
       appendLog(`[ERROR] Network failure: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -30,12 +27,9 @@ export function TerminalPage() {
 
   const handleStopScrape = async () => {
     try {
-      const response = await fetch('/api/abort', {
-        method: 'POST',
-      });
-      const result = await response.json();
+      const response = await fetch('/api/abort', { method: 'POST' });
       if (!response.ok) {
-        appendLog(`[ERROR] Failed to abort: ${result.error || response.statusText}`);
+        appendLog(`[ERROR] Failed to abort: ${await errorMessageOf(response)}`);
       } else {
         appendLog('[SYSTEM] Abort signal sent to backend.');
       }

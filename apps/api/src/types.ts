@@ -136,6 +136,12 @@ export interface PersistedRun {
   jobs: JobListing[];
 }
 
+export interface RunListEntry {
+  filename: string;
+  meta: PersistedMeta;
+  count: number;
+}
+
 /**
  * Whether a job is one the reader is done with: surfaced by an earlier run, or
  * already in the application log. Sources consult this while paging, so

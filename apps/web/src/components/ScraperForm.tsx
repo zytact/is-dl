@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   JOB_SOURCES,
   type JobSource,
@@ -81,24 +81,32 @@ interface ScraperFormProps {
   isScraping: boolean;
 }
 
+const INITIAL_FORM = {
+  keywords: '',
+  location: '',
+  limit: 50,
+  experienceLevel: '',
+  jobType: '',
+  remoteOnly: false,
+  postedWithin: '',
+  headless: true,
+  excludeSeen: false,
+  excludeApplied: false,
+  excludeUnpaid: false,
+  unstopOpportunity: 'jobs' as UnstopOpportunity,
+  ycombinatorMaxExperience: '',
+  ycombinatorSkipUsOnly: false,
+  wellfoundMaxExperience: '',
+};
+
+type FormState = typeof INITIAL_FORM;
+
+function toggled<T>(list: readonly T[], item: T): T[] {
+  return list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item];
+}
+
 export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
-  const [formData, setFormData] = useState({
-    keywords: '',
-    location: '',
-    limit: 50,
-    experienceLevel: '',
-    jobType: '',
-    remoteOnly: false,
-    postedWithin: '',
-    headless: true,
-    excludeSeen: false,
-    excludeApplied: false,
-    excludeUnpaid: false,
-    unstopOpportunity: 'jobs' as UnstopOpportunity,
-    ycombinatorMaxExperience: '',
-    ycombinatorSkipUsOnly: false,
-    wellfoundMaxExperience: '',
-  });
+  const [formData, setFormData] = useState(INITIAL_FORM);
   const [sources, setSources] = useState<JobSource[]>([...JOB_SOURCES]);
   const [unstopRoles, setUnstopRoles] = useState<string[]>(['software-development']);
   const [ycombinatorRoles, setYcombinatorRoles] = useState<string[]>(['software-engineer']);
@@ -110,28 +118,9 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
   const missingYcombinatorRole = ycombinatorSelected && ycombinatorRoles.length === 0;
   const missingWellfoundRole = wellfoundSelected && wellfoundRoles.length === 0;
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target;
-    const input = e.target as HTMLInputElement;
-    const val =
-      type === 'checkbox' ? input.checked : type === 'number' ? input.valueAsNumber : value;
-    setFormData((prev) => ({ ...prev, [name]: val }));
+  const setField = <K extends keyof FormState>(name: K, value: FormState[K]) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
-
-  const toggleSource = (source: JobSource) => {
-    setSources((prev) =>
-      prev.includes(source) ? prev.filter((item) => item !== source) : [...prev, source],
-    );
-  };
-
-  const toggleIn = (setRoles: typeof setUnstopRoles) => (role: string) => {
-    setRoles((prev) =>
-      prev.includes(role) ? prev.filter((item) => item !== role) : [...prev, role],
-    );
-  };
-  const toggleRole = toggleIn(setUnstopRoles);
-  const toggleYcombinatorRole = toggleIn(setYcombinatorRoles);
-  const toggleWellfoundRole = toggleIn(setWellfoundRoles);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,7 +155,7 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
             <button
               key={source}
               type="button"
-              onClick={() => toggleSource(source)}
+              onClick={() => setSources((prev) => toggled(prev, source))}
               disabled={isScraping}
               aria-pressed={sources.includes(source)}
               className={`border px-1 py-2 text-xs font-mono uppercase tracking-wider transition-colors disabled:opacity-50 ${
@@ -204,7 +193,10 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
               name="unstopOpportunity"
               className="brutal-input py-3 mt-1 appearance-none bg-brand-dark"
               value={formData.unstopOpportunity}
-              onChange={handleChange}
+              onChange={(e) => {
+                const opportunity = UNSTOP_OPPORTUNITIES.find((item) => item === e.target.value);
+                if (opportunity) setField('unstopOpportunity', opportunity);
+              }}
               disabled={isScraping}
             >
               {UNSTOP_OPPORTUNITIES.map((opportunity) => (
@@ -219,22 +211,13 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
             <span className="text-xs uppercase text-brand-muted tracking-widest">
               WORK_FUNCTION
             </span>
-            <div className="grid grid-cols-2 gap-2">
-              {UNSTOP_ROLES.map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => toggleRole(role)}
-                  disabled={isScraping}
-                  aria-pressed={unstopRoles.includes(role)}
-                  className={`border px-2 py-2 text-[10px] font-mono uppercase tracking-widest transition-colors disabled:opacity-50 ${
-                    unstopRoles.includes(role) ? TOGGLE_ON : TOGGLE_OFF
-                  }`}
-                >
-                  {roleLabel(role)}
-                </button>
-              ))}
-            </div>
+            <RoleToggles
+              grid="grid grid-cols-2 gap-2"
+              roles={UNSTOP_ROLES}
+              selected={unstopRoles}
+              onToggle={(role) => setUnstopRoles((prev) => toggled(prev, role))}
+              disabled={isScraping}
+            />
             <span className="text-[10px] text-brand-muted uppercase tracking-widest">
               {unstopRoles.length === 0
                 ? 'NO FILTER: MOSTLY SALES AND SUPPORT ROLES'
@@ -252,22 +235,13 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
 
           <div className="flex flex-col gap-2">
             <span className="text-xs uppercase text-brand-muted tracking-widest">ROLE</span>
-            <div className="grid grid-cols-3 gap-2">
-              {YCOMBINATOR_ROLES.map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => toggleYcombinatorRole(role)}
-                  disabled={isScraping}
-                  aria-pressed={ycombinatorRoles.includes(role)}
-                  className={`border px-1 py-2 text-[10px] font-mono uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                    ycombinatorRoles.includes(role) ? TOGGLE_ON : TOGGLE_OFF
-                  }`}
-                >
-                  {roleLabel(role)}
-                </button>
-              ))}
-            </div>
+            <RoleToggles
+              grid="grid grid-cols-3 gap-2"
+              roles={YCOMBINATOR_ROLES}
+              selected={ycombinatorRoles}
+              onToggle={(role) => setYcombinatorRoles((prev) => toggled(prev, role))}
+              disabled={isScraping}
+            />
             <span className="text-[10px] text-brand-muted uppercase tracking-widest">
               {missingYcombinatorRole
                 ? 'PICK AT LEAST ONE ROLE'
@@ -278,7 +252,7 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
           <MaxExperienceSelect
             name="ycombinatorMaxExperience"
             value={formData.ycombinatorMaxExperience}
-            onChange={handleChange}
+            onChange={(e) => setField('ycombinatorMaxExperience', e.target.value)}
             disabled={isScraping}
           />
         </div>
@@ -292,22 +266,13 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
 
           <div className="flex flex-col gap-2">
             <span className="text-xs uppercase text-brand-muted tracking-widest">ROLE</span>
-            <div className="grid grid-cols-2 gap-2">
-              {WELLFOUND_ROLES.map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => toggleWellfoundRole(role)}
-                  disabled={isScraping}
-                  aria-pressed={wellfoundRoles.includes(role)}
-                  className={`border px-1 py-2 text-[10px] font-mono uppercase tracking-wider transition-colors disabled:opacity-50 ${
-                    wellfoundRoles.includes(role) ? TOGGLE_ON : TOGGLE_OFF
-                  }`}
-                >
-                  {roleLabel(role)}
-                </button>
-              ))}
-            </div>
+            <RoleToggles
+              grid="grid grid-cols-2 gap-2"
+              roles={WELLFOUND_ROLES}
+              selected={wellfoundRoles}
+              onToggle={(role) => setWellfoundRoles((prev) => toggled(prev, role))}
+              disabled={isScraping}
+            />
             <span className="text-[10px] text-brand-muted uppercase tracking-widest">
               {missingWellfoundRole
                 ? 'PICK AT LEAST ONE ROLE'
@@ -318,84 +283,56 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
           <MaxExperienceSelect
             name="wellfoundMaxExperience"
             value={formData.wellfoundMaxExperience}
-            onChange={handleChange}
+            onChange={(e) => setField('wellfoundMaxExperience', e.target.value)}
             disabled={isScraping}
           />
         </div>
       )}
 
-      <div className="flex flex-col gap-1 relative group">
-        <label
-          htmlFor="keywords"
-          className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-        >
-          KEYWORDS (REQ)
-        </label>
+      <Field id="keywords" label="KEYWORDS (REQ)">
         <input
           id="keywords"
-          name="keywords"
           type="text"
           required
           placeholder="e.g. Software Engineer Intern"
           className="brutal-input py-3 mt-1"
           value={formData.keywords}
-          onChange={handleChange}
+          onChange={(e) => setField('keywords', e.target.value)}
           disabled={isScraping}
         />
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-1 relative group">
-        <label
-          htmlFor="location"
-          className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-        >
-          LOCATION
-        </label>
+      <Field id="location" label="LOCATION">
         <input
           id="location"
-          name="location"
           type="text"
           placeholder="e.g. San Francisco, CA"
           className="brutal-input py-3 mt-1"
           value={formData.location}
-          onChange={handleChange}
+          onChange={(e) => setField('location', e.target.value)}
           disabled={isScraping}
         />
-      </div>
+      </Field>
 
       <div className="grid grid-cols-2 gap-4">
-        <div className="flex flex-col gap-1 relative group">
-          <label
-            htmlFor="limit"
-            className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-          >
-            MAX_YIELD
-          </label>
+        <Field id="limit" label="MAX_YIELD">
           <input
             id="limit"
-            name="limit"
             type="number"
             min="1"
             className="brutal-input py-3 mt-1"
             value={formData.limit}
-            onChange={handleChange}
+            onChange={(e) => setField('limit', e.target.valueAsNumber)}
             disabled={isScraping}
           />
-        </div>
+        </Field>
 
-        <div className="flex flex-col gap-1 relative group">
-          <label
-            htmlFor="postedWithin"
-            className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-          >
-            TIMEFRAME
-          </label>
+        <Field id="postedWithin" label="TIMEFRAME">
           <select
             id="postedWithin"
-            name="postedWithin"
             className="brutal-input py-3 mt-1 appearance-none bg-brand-dark"
             value={formData.postedWithin}
-            onChange={handleChange}
+            onChange={(e) => setField('postedWithin', e.target.value)}
             disabled={isScraping}
           >
             <option value="">Any Time</option>
@@ -403,47 +340,33 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
             <option value="Past week">1 WEEK</option>
             <option value="Past month">1 MONTH</option>
           </select>
-        </div>
+        </Field>
       </div>
 
-      <div className="flex flex-col gap-1 relative group">
-        <label
-          htmlFor="experienceLevel"
-          className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-        >
-          EXP_LEVEL
-        </label>
+      <Field id="experienceLevel" label="EXP_LEVEL">
         <input
           id="experienceLevel"
-          name="experienceLevel"
           type="text"
           placeholder="Internship, Entry level"
           className="brutal-input py-3 mt-1"
           value={formData.experienceLevel}
-          onChange={handleChange}
+          onChange={(e) => setField('experienceLevel', e.target.value)}
           disabled={isScraping}
         />
         <span className="text-[10px] text-brand-muted ml-1 uppercase">COMMA_SEPARATED</span>
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-1 relative group">
-        <label
-          htmlFor="jobType"
-          className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
-        >
-          JOB_TYPE
-        </label>
+      <Field id="jobType" label="JOB_TYPE">
         <input
           id="jobType"
-          name="jobType"
           type="text"
           placeholder="Full-time, Internship"
           className="brutal-input py-3 mt-1"
           value={formData.jobType}
-          onChange={handleChange}
+          onChange={(e) => setField('jobType', e.target.value)}
           disabled={isScraping}
         />
-      </div>
+      </Field>
 
       <div className="p-4 border border-brand-border bg-brand-panel relative flex flex-col gap-3">
         <div className="absolute top-0 right-0 bg-brand-border text-brand-dark text-xs px-2 font-bold uppercase">
@@ -458,7 +381,7 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
                   type="checkbox"
                   name={name}
                   checked={formData[name]}
-                  onChange={handleChange}
+                  onChange={(e) => setField(name, e.target.checked)}
                   disabled={isScraping}
                   className="peer sr-only"
                 />
@@ -487,6 +410,47 @@ export function ScraperForm({ onStart, isScraping }: ScraperFormProps) {
         {isScraping ? 'EXECUTING...' : 'INITIATE_SEQUENCE'}
       </button>
     </form>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 relative group">
+      <label
+        htmlFor={id}
+        className="text-xs uppercase text-brand-muted tracking-widest bg-brand-dark px-1 absolute -top-2 left-2 group-focus-within:text-brand-cyan transition-colors z-10"
+      >
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function RoleToggles(props: {
+  grid: string;
+  roles: readonly string[];
+  selected: readonly string[];
+  onToggle: (role: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className={props.grid}>
+      {props.roles.map((role) => (
+        <button
+          key={role}
+          type="button"
+          onClick={() => props.onToggle(role)}
+          disabled={props.disabled}
+          aria-pressed={props.selected.includes(role)}
+          className={`border px-1 py-2 text-[10px] font-mono uppercase tracking-wider transition-colors disabled:opacity-50 ${
+            props.selected.includes(role) ? TOGGLE_ON : TOGGLE_OFF
+          }`}
+        >
+          {roleLabel(role)}
+        </button>
+      ))}
+    </div>
   );
 }
 

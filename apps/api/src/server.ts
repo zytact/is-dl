@@ -17,6 +17,7 @@ import {
 import { type LoadedConfig, resolveSearch, type SearchSettings } from './config.ts';
 import { CliError } from './errors.ts';
 import { readSearchBody, search, type Triage } from './search.ts';
+import type { RunListEntry } from './types.ts';
 
 /** One open `/api/logs` stream. `end` is what lets shutdown release the socket. */
 interface SseClient {
@@ -152,12 +153,13 @@ async function handleRequest(req: Request, options: ServerOptions) {
     try {
       // From the run index, so history loading does not mean parsing every
       // saved listing. A file that will not parse never reaches the index.
-      const results = (await listRuns(paths)).map((run) => ({
-        filename: `${run.runId}.json`,
-        meta: run.meta,
-        count: run.count,
-        aiAgentSummary: run.meta.aiAgentSummary,
-      }));
+      const results = (await listRuns(paths)).map(
+        (run): RunListEntry => ({
+          filename: `${run.runId}.json`,
+          meta: run.meta,
+          count: run.count,
+        }),
+      );
       return Response.json({ results });
     } catch {
       return Response.json({ results: [] });
