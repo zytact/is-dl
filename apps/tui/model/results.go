@@ -307,10 +307,9 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		r.detailResult = msg.result
 		r.detailFilename = msg.filename
 		r.sourceFilter = ""
-		r.applySourceFilter()
 		jobsH, descH := r.detailHeights()
 		r.detailViewport = viewport.New(r.innerWidth(), descH)
-		r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, 0))
+		r.applySourceFilter()
 		r.detailTable.SetHeight(jobsH)
 		return r, nil
 	case resultsErrMsg:
