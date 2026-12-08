@@ -21,8 +21,6 @@ type Client struct {
 	http    *http.Client
 }
 
-// Sources, UnstopRoles and the other list fields are comma separated names;
-// the API parses them as strings, not JSON arrays.
 type ScrapeOptions struct {
 	Keywords          string `json:"keywords"`
 	Location          string `json:"location"`
@@ -149,11 +147,23 @@ func NewClient(baseURL string) *Client {
 }
 
 func (c *Client) StartScrape(opts ScrapeOptions) error {
-	return c.postJSON("/api/scrape", opts)
+	body, err := json.Marshal(opts)
+	if err != nil {
+		return err
+	}
+	resp, err := c.send(http.MethodPost, "/api/scrape", bytes.NewReader(body), "request")
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 func (c *Client) AbortScrape() error {
-	return c.postJSON("/api/abort", map[string]bool{"abort": true})
+	resp, err := c.send(http.MethodPost, "/api/abort", nil, "request")
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 func (c *Client) StreamLogs(ctx context.Context, out chan<- SSEEvent) error {
@@ -163,16 +173,14 @@ func (c *Client) StreamLogs(ctx context.Context, out chan<- SSEEvent) error {
 	}
 	req.Header.Set("Accept", "text/event-stream")
 
-	httpClient := &http.Client{}
-	resp, err := httpClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("logs stream failed: %s", string(body))
+	if resp, err = checkStatus(resp, "logs stream"); err != nil {
+		return err
 	}
+	defer resp.Body.Close()
 
 	out <- SSEEvent{Type: EventConnected}
 	scanner := bufio.NewScanner(resp.Body)
@@ -206,45 +214,26 @@ func (c *Client) ListResults() ([]ResultMeta, error) {
 
 func (c *Client) GetResult(filename string) (*ResultFile, error) {
 	var result ResultFile
-	if err := c.getJSON("/api/results/"+urlEscape(filename), &result); err != nil {
+	if err := c.getJSON("/api/results/"+url.PathEscape(filename), &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
 func (c *Client) DeleteResult(filename string) error {
-	req, err := http.NewRequest(http.MethodDelete, c.BaseURL+"/api/results/"+urlEscape(filename), nil)
+	resp, err := c.send(http.MethodDelete, "/api/results/"+url.PathEscape(filename), nil, "delete")
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("delete failed: %s", string(body))
-	}
-	return nil
+	return resp.Body.Close()
 }
 
 func (c *Client) ExportZIP(destDir string) (string, error) {
-	req, err := http.NewRequest(http.MethodGet, c.BaseURL+"/api/results/export", nil)
-	if err != nil {
-		return "", err
-	}
-
-	resp, err := c.http.Do(req)
+	resp, err := c.send(http.MethodGet, "/api/results/export", nil, "export")
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("export failed: %s", string(body))
-	}
 
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", err
@@ -263,45 +252,35 @@ func (c *Client) ExportZIP(destDir string) (string, error) {
 	return filename, nil
 }
 
-func (c *Client) postJSON(path string, payload any) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("request failed: %s", string(msg))
-	}
-	return nil
-}
-
 func (c *Client) getJSON(path string, out any) error {
-	req, err := http.NewRequest(http.MethodGet, c.BaseURL+path, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.http.Do(req)
+	resp, err := c.send(http.MethodGet, path, nil, "request")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("request failed: %s", string(msg))
-	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func urlEscape(value string) string {
-	return url.PathEscape(value)
+func (c *Client) send(method, path string, body io.Reader, action string) (*http.Response, error) {
+	req, err := http.NewRequest(method, c.BaseURL+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	return checkStatus(resp, action)
+}
+
+func checkStatus(resp *http.Response, action string) (*http.Response, error) {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return nil, fmt.Errorf("%s failed: %s", action, string(body))
 }

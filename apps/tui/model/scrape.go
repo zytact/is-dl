@@ -23,41 +23,8 @@ type ScrapeModel struct {
 
 	viewport viewport.Model
 
-	sourceOptions  []string
-	sourceSelected map[int]bool
-	sourceIndex    int
-
-	unstopOpportunityOptions []string
-	unstopOpportunityIndex   int
-
-	unstopRoleOptions  []string
-	unstopRoleSelected map[int]bool
-	unstopRoleIndex    int
-
-	ycombinatorRoleOptions  []string
-	ycombinatorRoleSelected map[int]bool
-	ycombinatorRoleIndex    int
-
-	// The first option is "Any", the rest are years. Every board's ceiling shares them.
-	maxExperienceOptions       []string
-	ycombinatorExperienceIndex int
-
-	wellfoundRoleOptions     []string
-	wellfoundRoleSelected    map[int]bool
-	wellfoundRoleIndex       int
-	wellfoundExperienceIndex int
-
-	experienceOptions  []string
-	experienceSelected map[int]bool
-	experienceIndex    int
-
-	jobTypeOptions  []string
-	jobTypeSelected map[int]bool
-	jobTypeIndex    int
-
-	postedWithinOptions []string
-	postedWithinIndex   int
-
+	groups  map[int]*checkboxes
+	choices map[int]*choice
 	// On or off per toggle field, keyed by its field id.
 	toggles    map[int]bool
 	isScraping bool
@@ -104,6 +71,42 @@ var toggleLabels = []struct {
 	{scrapeYcombinatorSkipUsOnly, "YC Skip US-only"},
 }
 
+type checkboxes struct {
+	options  []string
+	selected map[int]bool
+	cursor   int
+}
+
+func newCheckboxes(options []string, selected ...int) *checkboxes {
+	group := &checkboxes{options: options, selected: map[int]bool{}}
+	for _, i := range selected {
+		group.selected[i] = true
+	}
+	return group
+}
+
+func (c *checkboxes) chosen() []string {
+	out := []string{}
+	for i, label := range c.options {
+		if c.selected[i] {
+			out = append(out, label)
+		}
+	}
+	return out
+}
+
+type choice struct {
+	options []string
+	index   int
+}
+
+func (c *choice) value() string {
+	return c.options[c.index]
+}
+
+// The first option is "Any", the rest are years. Every board's ceiling shares them.
+var maxExperienceOptions = []string{"Any", "0", "1", "3", "5"}
+
 func NewScrape(client api.APIClient) *ScrapeModel {
 	inputs := make([]textinput.Model, 3)
 
@@ -123,51 +126,50 @@ func NewScrape(client api.APIClient) *ScrapeModel {
 	inputs[scrapeLimit] = limit
 
 	model := &ScrapeModel{
-		client:                   client,
-		inputs:                   inputs,
-		sourceOptions:            []string{"linkedin", "unstop", "ycombinator", "wellfound"},
-		sourceSelected:           map[int]bool{0: true, 1: true, 2: true, 3: true},
-		unstopOpportunityOptions: []string{"jobs", "internships", "hackathons", "competitions"},
-		unstopRoleOptions: []string{
-			"software-development",
-			"frontend-development",
-			"full-stack-development",
-			"backend-development",
+		client: client,
+		inputs: inputs,
+		groups: map[int]*checkboxes{
+			scrapeSources: newCheckboxes([]string{"linkedin", "unstop", "ycombinator", "wellfound"}, 0, 1, 2, 3),
+			scrapeUnstopRoles: newCheckboxes([]string{
+				"software-development",
+				"frontend-development",
+				"full-stack-development",
+				"backend-development",
+			}, 0),
+			scrapeYcombinatorRoles: newCheckboxes([]string{
+				"software-engineer",
+				"designer",
+				"product-manager",
+				"science",
+				"sales-manager",
+				"marketing",
+				"support",
+				"operations",
+				"recruiting-hr",
+			}, 0),
+			scrapeWellfoundRoles: newCheckboxes([]string{
+				"software-engineer",
+				"full-stack-engineer",
+				"frontend-engineer",
+				"backend-engineer",
+				"mobile-engineer",
+				"devops-engineer",
+				"machine-learning-engineer",
+				"data-scientist",
+				"product-designer",
+				"product-manager",
+			}, 0),
+			scrapeExperience: newCheckboxes([]string{"Internship", "Entry level", "Associate", "Mid-Senior level", "Director"}),
+			scrapeJobType:    newCheckboxes([]string{"Full-time", "Part-time", "Internship"}),
 		},
-		unstopRoleSelected: map[int]bool{0: true},
-		ycombinatorRoleOptions: []string{
-			"software-engineer",
-			"designer",
-			"product-manager",
-			"science",
-			"sales-manager",
-			"marketing",
-			"support",
-			"operations",
-			"recruiting-hr",
+		choices: map[int]*choice{
+			scrapeUnstopOpportunity:     {options: []string{"jobs", "internships", "hackathons", "competitions"}},
+			scrapeYcombinatorExperience: {options: maxExperienceOptions},
+			scrapeWellfoundExperience:   {options: maxExperienceOptions},
+			scrapePostedWithin:          {options: []string{"Any Time", "Past 24 hours", "Past week", "Past month"}},
 		},
-		ycombinatorRoleSelected: map[int]bool{0: true},
-		maxExperienceOptions:    []string{"Any", "0", "1", "3", "5"},
-		wellfoundRoleOptions: []string{
-			"software-engineer",
-			"full-stack-engineer",
-			"frontend-engineer",
-			"backend-engineer",
-			"mobile-engineer",
-			"devops-engineer",
-			"machine-learning-engineer",
-			"data-scientist",
-			"product-designer",
-			"product-manager",
-		},
-		wellfoundRoleSelected: map[int]bool{0: true},
-		experienceOptions:     []string{"Internship", "Entry level", "Associate", "Mid-Senior level", "Director"},
-		experienceSelected:    map[int]bool{},
-		jobTypeOptions:        []string{"Full-time", "Part-time", "Internship"},
-		jobTypeSelected:       map[int]bool{},
-		postedWithinOptions:   []string{"Any Time", "Past 24 hours", "Past week", "Past month"},
-		toggles:               map[int]bool{scrapeHeadless: true},
-		fieldLines:            map[int]int{},
+		toggles:    map[int]bool{scrapeHeadless: true},
+		fieldLines: map[int]int{},
 	}
 	model.viewport = viewport.New(0, 0)
 	return model
@@ -177,64 +179,17 @@ func (s *ScrapeModel) SetSize(width, height int) {
 	s.width = width
 	s.height = height
 
-	innerH := height - 3 - 2
-	if innerH < 1 {
-		innerH = 1
-	}
-	innerW := width - 4
-	if innerW < 1 {
-		innerW = 1
-	}
-	s.viewport.Width = innerW
-	s.viewport.Height = innerH
+	s.viewport.Height = max(height-3-2, 1)
 }
 
 func (s *ScrapeModel) SetScraping(active bool) {
 	s.isScraping = active
 }
 
-// A group of checkboxes, addressed uniformly so navigation stays in one place.
-type checkboxField struct {
-	options  []string
-	selected map[int]bool
-	index    *int
-}
-
-func (s *ScrapeModel) checkboxField(field int) *checkboxField {
-	switch field {
-	case scrapeSources:
-		return &checkboxField{s.sourceOptions, s.sourceSelected, &s.sourceIndex}
-	case scrapeUnstopRoles:
-		return &checkboxField{s.unstopRoleOptions, s.unstopRoleSelected, &s.unstopRoleIndex}
-	case scrapeYcombinatorRoles:
-		return &checkboxField{s.ycombinatorRoleOptions, s.ycombinatorRoleSelected, &s.ycombinatorRoleIndex}
-	case scrapeWellfoundRoles:
-		return &checkboxField{s.wellfoundRoleOptions, s.wellfoundRoleSelected, &s.wellfoundRoleIndex}
-	case scrapeExperience:
-		return &checkboxField{s.experienceOptions, s.experienceSelected, &s.experienceIndex}
-	case scrapeJobType:
-		return &checkboxField{s.jobTypeOptions, s.jobTypeSelected, &s.jobTypeIndex}
-	}
-	return nil
-}
-
-func (s *ScrapeModel) cycleField(field int) (options []string, index *int) {
-	switch field {
-	case scrapeUnstopOpportunity:
-		return s.unstopOpportunityOptions, &s.unstopOpportunityIndex
-	case scrapeYcombinatorExperience:
-		return s.maxExperienceOptions, &s.ycombinatorExperienceIndex
-	case scrapeWellfoundExperience:
-		return s.maxExperienceOptions, &s.wellfoundExperienceIndex
-	case scrapePostedWithin:
-		return s.postedWithinOptions, &s.postedWithinIndex
-	}
-	return nil, nil
-}
-
 func (s *ScrapeModel) sourceEnabled(source string) bool {
-	for i, name := range s.sourceOptions {
-		if name == source && s.sourceSelected[i] {
+	sources := s.groups[scrapeSources]
+	for i, name := range sources.options {
+		if name == source && sources.selected[i] {
 			return true
 		}
 	}
@@ -250,11 +205,12 @@ func (s *ScrapeModel) ycombinatorEnabled() bool {
 }
 
 // Nil for "Any". The options are fixed digits, so the conversion cannot fail.
-func (s *ScrapeModel) maxExperience(index int) *int {
-	if index == 0 {
+func (s *ScrapeModel) maxExperience(field int) *int {
+	ceiling := s.choices[field]
+	if ceiling.index == 0 {
 		return nil
 	}
-	years, _ := strconv.Atoi(s.maxExperienceOptions[index])
+	years, _ := strconv.Atoi(ceiling.value())
 	return &years
 }
 
@@ -321,16 +277,16 @@ func (s *ScrapeModel) Update(msg tea.Msg) (*ScrapeModel, tea.Cmd) {
 			s.moveFocus(-1, true)
 			return s, nil
 		case "up":
-			if group := s.checkboxField(s.focusIndex); group != nil && *group.index > 0 {
-				*group.index--
+			if group := s.groups[s.focusIndex]; group != nil && group.cursor > 0 {
+				group.cursor--
 				s.ensureFocusVisible()
 				return s, nil
 			}
 			s.moveFocus(-1, false)
 			return s, nil
 		case "down":
-			if group := s.checkboxField(s.focusIndex); group != nil && *group.index < len(group.options)-1 {
-				*group.index++
+			if group := s.groups[s.focusIndex]; group != nil && group.cursor < len(group.options)-1 {
+				group.cursor++
 				s.ensureFocusVisible()
 				return s, nil
 			}
@@ -347,18 +303,17 @@ func (s *ScrapeModel) Update(msg tea.Msg) (*ScrapeModel, tea.Cmd) {
 					return s, nil
 				}
 			}
-			if group := s.checkboxField(s.focusIndex); group != nil {
-				group.selected[*group.index] = !group.selected[*group.index]
+			if group := s.groups[s.focusIndex]; group != nil {
+				group.selected[group.cursor] = !group.selected[group.cursor]
 				return s, nil
 			}
 		case "left", "right":
-			options, index := s.cycleField(s.focusIndex)
-			if options != nil {
+			if c := s.choices[s.focusIndex]; c != nil {
 				delta := 1
 				if msg.String() == "left" {
-					delta = len(options) - 1
+					delta = len(c.options) - 1
 				}
-				*index = (*index + delta) % len(options)
+				c.index = (c.index + delta) % len(c.options)
 				return s, nil
 			}
 		case "enter":
@@ -406,7 +361,7 @@ func (s *ScrapeModel) startCmd() tea.Cmd {
 		s.inlineError = "keywords are required"
 		return nil
 	}
-	sources := s.selectedOptions(s.sourceOptions, s.sourceSelected)
+	sources := s.groups[scrapeSources].chosen()
 	if len(sources) == 0 {
 		s.inlineError = "select at least one source"
 		return nil
@@ -425,8 +380,8 @@ func (s *ScrapeModel) startCmd() tea.Cmd {
 		Keywords:        keywords,
 		Location:        strings.TrimSpace(s.inputs[scrapeLocation].Value()),
 		Limit:           limit,
-		ExperienceLevel: strings.Join(s.selectedOptions(s.experienceOptions, s.experienceSelected), ", "),
-		JobType:         strings.Join(s.selectedOptions(s.jobTypeOptions, s.jobTypeSelected), ", "),
+		ExperienceLevel: strings.Join(s.groups[scrapeExperience].chosen(), ", "),
+		JobType:         strings.Join(s.groups[scrapeJobType].chosen(), ", "),
 		RemoteOnly:      s.toggles[scrapeRemoteOnly],
 		Headless:        s.toggles[scrapeHeadless],
 		ExcludeSeen:     s.toggles[scrapeExcludeSeen],
@@ -435,30 +390,30 @@ func (s *ScrapeModel) startCmd() tea.Cmd {
 		Sources:         strings.Join(sources, ","),
 	}
 	if s.ycombinatorEnabled() {
-		roles := s.selectedOptions(s.ycombinatorRoleOptions, s.ycombinatorRoleSelected)
+		roles := s.groups[scrapeYcombinatorRoles].chosen()
 		if len(roles) == 0 {
 			s.inlineError = "select at least one Y Combinator role"
 			return nil
 		}
 		options.YcombinatorRoles = strings.Join(roles, ",")
 		options.YcombinatorSkipUsOnly = s.toggles[scrapeYcombinatorSkipUsOnly]
-		options.YcombinatorMaxExperience = s.maxExperience(s.ycombinatorExperienceIndex)
+		options.YcombinatorMaxExperience = s.maxExperience(scrapeYcombinatorExperience)
 	}
 	if s.wellfoundEnabled() {
-		roles := s.selectedOptions(s.wellfoundRoleOptions, s.wellfoundRoleSelected)
+		roles := s.groups[scrapeWellfoundRoles].chosen()
 		if len(roles) == 0 {
 			s.inlineError = "select at least one Wellfound role"
 			return nil
 		}
 		options.WellfoundRoles = strings.Join(roles, ",")
-		options.WellfoundMaxExperience = s.maxExperience(s.wellfoundExperienceIndex)
+		options.WellfoundMaxExperience = s.maxExperience(scrapeWellfoundExperience)
 	}
 	if s.unstopEnabled() {
-		options.UnstopOpportunity = s.unstopOpportunityOptions[s.unstopOpportunityIndex]
-		options.UnstopRoles = strings.Join(s.selectedOptions(s.unstopRoleOptions, s.unstopRoleSelected), ",")
+		options.UnstopOpportunity = s.choices[scrapeUnstopOpportunity].value()
+		options.UnstopRoles = strings.Join(s.groups[scrapeUnstopRoles].chosen(), ",")
 	}
-	if s.postedWithinIndex > 0 {
-		options.PostedWithin = s.postedWithinOptions[s.postedWithinIndex]
+	if posted := s.choices[scrapePostedWithin]; posted.index > 0 {
+		options.PostedWithin = posted.value()
 	}
 
 	return func() tea.Msg {
@@ -476,16 +431,6 @@ func (s *ScrapeModel) abortCmd() tea.Cmd {
 		}
 		return nil
 	}
-}
-
-func (s *ScrapeModel) selectedOptions(options []string, selected map[int]bool) []string {
-	out := []string{}
-	for i, label := range options {
-		if selected[i] {
-			out = append(out, label)
-		}
-	}
-	return out
 }
 
 // Accumulates the form and records where each field landed, so the viewport can
@@ -506,9 +451,13 @@ func (f *formBuilder) field(id int, text string) {
 	f.write(text)
 }
 
-func (f *formBuilder) group(id int, cursor int, text string) {
-	f.at[id] = f.lines + 1 + cursor // the title takes the first line
-	f.write(text)
+func (f *formBuilder) group(id int, title string, group *checkboxes, focused bool) {
+	f.at[id] = f.lines + 1 + group.cursor // the title takes the first line
+	f.write(checkboxGroup(title, group, focused))
+}
+
+func (f *formBuilder) choice(id int, label string, c *choice, focused bool) {
+	f.field(id, cycleRow(label, c.value(), focused))
 }
 
 func (s *ScrapeModel) View() string {
@@ -520,35 +469,33 @@ func (s *ScrapeModel) View() string {
 	f.field(scrapeLimit, fieldRow("Limit", s.inputs[scrapeLimit].View(), s.focusIndex == scrapeLimit))
 	f.write("\n")
 
-	f.group(scrapeSources, s.sourceIndex,
-		checkboxGroup("Sources", s.sourceOptions, s.sourceSelected, s.sourceIndex, s.focusIndex == scrapeSources))
+	group := func(id int, title string) {
+		f.group(id, title, s.groups[id], s.focusIndex == id)
+	}
+	choose := func(id int, label string) {
+		f.choice(id, label, s.choices[id], s.focusIndex == id)
+	}
+
+	group(scrapeSources, "Sources")
 	if s.unstopEnabled() {
-		f.field(scrapeUnstopOpportunity,
-			cycleRow("Unstop Opportunity", s.unstopOpportunityOptions[s.unstopOpportunityIndex], s.focusIndex == scrapeUnstopOpportunity))
-		f.group(scrapeUnstopRoles, s.unstopRoleIndex,
-			checkboxGroup("Unstop Roles", s.unstopRoleOptions, s.unstopRoleSelected, s.unstopRoleIndex, s.focusIndex == scrapeUnstopRoles))
+		choose(scrapeUnstopOpportunity, "Unstop Opportunity")
+		group(scrapeUnstopRoles, "Unstop Roles")
 	}
 	if s.ycombinatorEnabled() {
-		f.group(scrapeYcombinatorRoles, s.ycombinatorRoleIndex,
-			checkboxGroup("YC Roles", s.ycombinatorRoleOptions, s.ycombinatorRoleSelected, s.ycombinatorRoleIndex, s.focusIndex == scrapeYcombinatorRoles))
-		f.field(scrapeYcombinatorExperience,
-			cycleRow("YC Max Experience", s.maxExperienceOptions[s.ycombinatorExperienceIndex], s.focusIndex == scrapeYcombinatorExperience))
+		group(scrapeYcombinatorRoles, "YC Roles")
+		choose(scrapeYcombinatorExperience, "YC Max Experience")
 	}
 	if s.wellfoundEnabled() {
-		f.group(scrapeWellfoundRoles, s.wellfoundRoleIndex,
-			checkboxGroup("Wellfound Roles", s.wellfoundRoleOptions, s.wellfoundRoleSelected, s.wellfoundRoleIndex, s.focusIndex == scrapeWellfoundRoles))
-		f.field(scrapeWellfoundExperience,
-			cycleRow("Wellfound Max Experience", s.maxExperienceOptions[s.wellfoundExperienceIndex], s.focusIndex == scrapeWellfoundExperience))
+		group(scrapeWellfoundRoles, "Wellfound Roles")
+		choose(scrapeWellfoundExperience, "Wellfound Max Experience")
 	}
 	f.write("\n")
 
-	f.group(scrapeExperience, s.experienceIndex,
-		checkboxGroup("Experience Level", s.experienceOptions, s.experienceSelected, s.experienceIndex, s.focusIndex == scrapeExperience))
-	f.group(scrapeJobType, s.jobTypeIndex,
-		checkboxGroup("Job Type", s.jobTypeOptions, s.jobTypeSelected, s.jobTypeIndex, s.focusIndex == scrapeJobType))
+	group(scrapeExperience, "Experience Level")
+	group(scrapeJobType, "Job Type")
 	f.write("\n")
 
-	f.field(scrapePostedWithin, cycleRow("Posted Within", s.postedWithinOptions[s.postedWithinIndex], s.focusIndex == scrapePostedWithin))
+	choose(scrapePostedWithin, "Posted Within")
 	for _, t := range toggleLabels {
 		if t.field == scrapeYcombinatorSkipUsOnly && !s.ycombinatorEnabled() {
 			continue
@@ -578,14 +525,8 @@ func (s *ScrapeModel) View() string {
 	s.contentLines = f.lines + 1
 
 	s.viewport.SetContent(f.b.String())
-	panelHeight := s.height - 3
-	if panelHeight < 0 {
-		panelHeight = 0
-	}
-	panelWidth := 55
-	if panelWidth > s.width {
-		panelWidth = s.width
-	}
+	panelHeight := max(s.height-3, 0)
+	panelWidth := min(55, s.width)
 	s.viewport.Width = panelWidth - 4
 	return ui.Panel.Width(panelWidth).Height(panelHeight).Render(s.viewport.View())
 }
@@ -625,20 +566,20 @@ func fieldRow(label, input string, focused bool) string {
 	return fmt.Sprintf("%s%s: %s\n", prefix, label, input)
 }
 
-func checkboxGroup(title string, options []string, selected map[int]bool, index int, focused bool) string {
+func checkboxGroup(title string, group *checkboxes, focused bool) string {
 	var b strings.Builder
 	focusPrefix := "  "
 	if focused {
 		focusPrefix = "> "
 	}
 	fmt.Fprintf(&b, "%s%s:\n", focusPrefix, title)
-	for i, label := range options {
+	for i, label := range group.options {
 		mark := "[ ]"
-		if selected[i] {
+		if group.selected[i] {
 			mark = "[x]"
 		}
 		cursor := "  "
-		if focused && i == index {
+		if focused && i == group.cursor {
 			cursor = "> "
 		}
 		fmt.Fprintf(&b, " %s%s %s\n", cursor, mark, label)

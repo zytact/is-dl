@@ -17,6 +17,15 @@ import (
 	"github.com/zytact/is-dl-tui/ui"
 )
 
+type resultsView int
+
+const (
+	runListView resultsView = iota
+	runView
+	runDeleteView
+	jobView
+)
+
 type ResultsModel struct {
 	client api.APIClient
 	width  int
@@ -25,7 +34,7 @@ type ResultsModel struct {
 	table table.Model
 	rows  []api.ResultMeta
 
-	inDetail       bool
+	view           resultsView
 	detailResult   *api.ResultFile
 	detailTable    table.Model
 	detailViewport viewport.Model
@@ -35,7 +44,6 @@ type ResultsModel struct {
 	sourceFilter string
 	visibleJobs  []api.JobListing
 
-	inJobDetail       bool
 	jobDetailViewport viewport.Model
 
 	loading               bool
@@ -44,7 +52,6 @@ type ResultsModel struct {
 	confirmDeleteFilename string
 	deleteCursor          int
 	selectedJobIndex      int
-	detailConfirmDelete   bool
 
 	lastExportPath string
 	lastError      string
@@ -69,8 +76,6 @@ func NewResults(client api.APIClient) *ResultsModel {
 		client:         client,
 		table:          t,
 		detailViewport: dv,
-		loading:        false,
-		loaded:         false,
 		deleteCursor:   -1,
 	}
 }
@@ -79,25 +84,34 @@ func (r *ResultsModel) Refresh() tea.Cmd {
 	return tea.Batch(r.loadingCmd(), r.refreshCmd())
 }
 
+func (r *ResultsModel) inRun() bool {
+	return r.view != runListView
+}
+
 func (r *ResultsModel) SetSize(width, height int) {
 	r.width = width
 	r.height = height
 	innerW := r.innerWidth()
 	innerH := r.innerHeight()
-	r.table.SetHeight(maxInt(innerH-3, 1)) // header (2) + footer (1)
+	r.table.SetHeight(max(innerH-3, 1)) // header (2) + footer (1)
 	r.table.SetColumns(buildListColumns(innerW))
-	if r.inDetail {
+	if r.inRun() {
 		jobsH, descH := r.detailHeights()
 		r.detailTable.SetHeight(jobsH)
 		r.detailViewport.Width = innerW
 		r.detailViewport.Height = descH
 		r.detailTable.SetColumns(buildDetailColumns(innerW))
 	}
-	if r.inJobDetail {
+	if r.view == jobView {
 		r.jobDetailViewport.Width = innerW
-		r.jobDetailViewport.Height = maxInt(innerH-4, 2)
-		r.jobDetailViewport.SetContent(buildFullJobDetail(r.visibleJobs, r.selectedJobIndex, innerW))
+		r.showJob(r.selectedJobIndex)
 	}
+}
+
+func (r *ResultsModel) showJob(index int) {
+	r.selectedJobIndex = index
+	r.jobDetailViewport.Height = max(r.innerHeight()-4, 2)
+	r.jobDetailViewport.SetContent(buildFullJobDetail(r.visibleJobs, index, r.innerWidth()))
 }
 
 // The job table and the description share whatever the header leaves behind.
@@ -107,8 +121,8 @@ func (r *ResultsModel) detailHeights() (jobs int, description int) {
 		chrome++
 	}
 	available := r.innerHeight() - chrome
-	jobs = maxInt(available/2, 2)
-	return jobs, maxInt(available-jobs, 2)
+	jobs = max(available/2, 2)
+	return jobs, max(available-jobs, 2)
 }
 
 func jobsFilterNote(r *ResultsModel) string {
@@ -175,11 +189,11 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "r":
-			return r, tea.Batch(r.loadingCmd(), r.refreshCmd())
+			return r, r.Refresh()
 		case "d":
-			if r.inDetail {
+			if r.inRun() {
 				if r.detailFilename != "" {
-					r.detailConfirmDelete = true
+					r.view = runDeleteView
 				}
 				return r, nil
 			}
@@ -189,9 +203,9 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			}
 			return r, nil
 		case "y":
-			if r.detailConfirmDelete {
+			if r.view == runDeleteView {
 				filename := r.detailFilename
-				r.detailConfirmDelete = false
+				r.view = runView
 				r.deletingFilename = filename
 				r.deleteCursor = r.table.Cursor()
 				return r, r.deleteFilenameCmd(filename)
@@ -204,38 +218,38 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 				return r, r.deleteFilenameCmd(filename)
 			}
 		case "n", "esc", "b":
-			if r.detailConfirmDelete {
-				r.detailConfirmDelete = false
+			if r.view == runDeleteView {
+				r.view = runView
 				return r, nil
 			}
 			if r.confirmDeleteFilename != "" {
 				r.confirmDeleteFilename = ""
 				return r, nil
 			}
-			if r.inJobDetail {
-				r.inJobDetail = false
+			if r.view == jobView {
+				r.view = runView
 				r.detailTable.SetCursor(r.selectedJobIndex)
 				return r, nil
 			}
-			if r.inDetail {
-				r.inDetail = false
+			if r.inRun() {
+				r.view = runListView
 				r.detailResult = nil
 				return r, nil
 			}
 		case "s":
-			if r.inDetail && !r.inJobDetail {
+			if r.view == runView || r.view == runDeleteView {
 				r.cycleSourceFilter()
 				return r, nil
 			}
 		case "x":
-			if !r.inDetail {
+			if !r.inRun() {
 				return r, r.exportCmd()
 			}
 		case "enter":
-			if r.inJobDetail {
+			if r.view == jobView {
 				return r, nil
 			}
-			if r.inDetail {
+			if r.inRun() {
 				return r, r.openJobDetailCmd()
 			}
 			if r.confirmDeleteFilename != "" {
@@ -243,43 +257,33 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			}
 			return r, r.openDetailCmd()
 		case "o":
-			if r.inJobDetail {
-				return r, r.openURLFromJobDetail()
+			if r.view == jobView {
+				return r, r.openURLCmd(r.selectedJobIndex)
 			}
-			if r.inDetail {
-				return r, r.openURLCmd()
+			if r.inRun() {
+				return r, r.openURLCmd(r.detailTable.Cursor())
 			}
 		case "up", "down":
-			if r.inJobDetail {
+			if r.view == jobView {
 				var cmd tea.Cmd
 				r.jobDetailViewport, cmd = r.jobDetailViewport.Update(msg)
 				return r, cmd
 			}
-			if r.inDetail {
+			if r.inRun() {
 				var cmd tea.Cmd
 				r.detailTable, cmd = r.detailTable.Update(msg)
 				r.selectedJobIndex = r.detailTable.Cursor()
 				r.detailViewport.SetContent(buildJobDescription(r.visibleJobs, r.detailTable.Cursor()))
 				return r, cmd
 			}
-		case "left", "h":
-			if r.inJobDetail {
-				r.selectedJobIndex = maxInt(r.selectedJobIndex-1, 0)
-				innerW := r.innerWidth()
-				innerH := r.innerHeight()
-				r.jobDetailViewport.SetContent(buildFullJobDetail(r.visibleJobs, r.selectedJobIndex, innerW))
+		case "left", "h", "right", "l":
+			if r.view == jobView && r.detailResult != nil {
+				step := 1
+				if msg.String() == "left" || msg.String() == "h" {
+					step = -1
+				}
+				r.showJob(min(max(r.selectedJobIndex+step, 0), len(r.visibleJobs)-1))
 				r.jobDetailViewport.GotoTop()
-				r.jobDetailViewport.Height = maxInt(innerH-4, 2)
-				return r, nil
-			}
-		case "right", "l":
-			if r.inJobDetail && r.detailResult != nil {
-				r.selectedJobIndex = minInt(r.selectedJobIndex+1, len(r.visibleJobs)-1)
-				innerW := r.innerWidth()
-				innerH := r.innerHeight()
-				r.jobDetailViewport.SetContent(buildFullJobDetail(r.visibleJobs, r.selectedJobIndex, innerW))
-				r.jobDetailViewport.GotoTop()
-				r.jobDetailViewport.Height = maxInt(innerH-4, 2)
 				return r, nil
 			}
 		}
@@ -297,16 +301,15 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		innerW := r.innerWidth()
 		r.table.SetColumns(buildListColumns(innerW))
 		r.table.SetRows(buildResultRows(msg.rows, innerW))
-		if r.deleteCursor == -1 && r.inDetail {
+		if r.deleteCursor == -1 && r.inRun() {
 			r.deleteCursor = r.table.Cursor()
 		}
 		r.applyListCursorAfterRefresh()
 		return r, nil
 	case resultDetailMsg:
-		r.inDetail = true
+		r.view = runView
 		r.detailResult = msg.result
 		r.detailFilename = msg.filename
-		r.detailConfirmDelete = false
 		r.sourceFilter = ""
 		r.applySourceFilter()
 		jobsH, descH := r.detailHeights()
@@ -322,25 +325,26 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		return r, nil
 	case resultDeletedMsg:
 		if msg.filename == r.detailFilename {
-			r.inDetail = false
+			r.view = runListView
 			r.detailResult = nil
 			r.detailFilename = ""
+		} else if r.view == runDeleteView {
+			r.view = runView
 		}
 		r.deletingFilename = ""
 		r.confirmDeleteFilename = ""
-		r.detailConfirmDelete = false
-		return r, tea.Batch(r.loadingCmd(), r.refreshCmd())
+		return r, r.Refresh()
 	case exportDoneMsg:
 		r.lastExportPath = msg.path
 		return r, nil
 	}
 
-	if r.inJobDetail {
+	if r.view == jobView {
 		var cmd tea.Cmd
 		r.jobDetailViewport, cmd = r.jobDetailViewport.Update(msg)
 		return r, cmd
 	}
-	if r.inDetail {
+	if r.inRun() {
 		var cmd tea.Cmd
 		r.detailTable, cmd = r.detailTable.Update(msg)
 		r.selectedJobIndex = r.detailTable.Cursor()
@@ -357,7 +361,7 @@ func (r *ResultsModel) View() string {
 	panelW := r.panelContentWidth()
 
 	var content string
-	if r.inJobDetail && r.detailResult != nil {
+	if r.view == jobView && r.detailResult != nil {
 		total := len(r.visibleJobs)
 		jobNav := fmt.Sprintf("Job %d / %d", r.selectedJobIndex+1, total)
 		header := ui.PanelTitle.Render("JOB DETAIL") + "  " + ui.MetaText.Render(jobNav)
@@ -369,9 +373,9 @@ func (r *ResultsModel) View() string {
 			r.jobDetailViewport.View(),
 			footer,
 		)
-	} else if r.inDetail && r.detailResult != nil {
+	} else if r.inRun() && r.detailResult != nil {
 		footer := ui.HelpText.Render("↑↓ navigate jobs   enter: view job   o: open URL   s: source filter   b/esc: back   d: delete")
-		if r.detailConfirmDelete {
+		if r.view == runDeleteView {
 			footer = ui.WarningText.Render("Delete " + r.detailFilename + "? y/n")
 		}
 		if r.deletingFilename != "" {
@@ -414,21 +418,21 @@ func (r *ResultsModel) View() string {
 
 func (r *ResultsModel) panelContentWidth() int {
 	// ui.Panel adds two border cells and one cell of horizontal padding per side.
-	return maxInt(r.width-4, 10)
+	return max(r.width-4, 10)
 }
 
 func (r *ResultsModel) panelContentHeight() int {
 	// The root view renders a one-line tab header above this panel; the panel
 	// border accounts for the other two cells.
-	return maxInt(r.height-3, 1)
+	return max(r.height-3, 1)
 }
 
 func (r *ResultsModel) innerWidth() int {
-	return maxInt(r.panelContentWidth()-4, 6)
+	return max(r.panelContentWidth()-4, 6)
 }
 
 func (r *ResultsModel) innerHeight() int {
-	return maxInt(r.panelContentHeight()-2, 1)
+	return max(r.panelContentHeight()-2, 1)
 }
 
 type resultsListMsg struct {
@@ -508,11 +512,10 @@ type exportDoneMsg struct {
 	path string
 }
 
-func (r *ResultsModel) openURLCmd() tea.Cmd {
+func (r *ResultsModel) openURLCmd(idx int) tea.Cmd {
 	if r.detailResult == nil {
 		return nil
 	}
-	idx := r.detailTable.Cursor()
 	if idx < 0 || idx >= len(r.visibleJobs) {
 		return nil
 	}
@@ -633,41 +636,10 @@ func (r *ResultsModel) openJobDetailCmd() tea.Cmd {
 	if len(r.visibleJobs) == 0 {
 		return nil
 	}
-	idx := r.detailTable.Cursor()
-	r.selectedJobIndex = idx
-	innerW := r.innerWidth()
-	innerH := r.innerHeight()
-	vp := viewport.New(innerW, maxInt(innerH-4, 2))
-	vp.SetContent(buildFullJobDetail(r.visibleJobs, idx, innerW))
-	r.jobDetailViewport = vp
-	r.inJobDetail = true
+	r.jobDetailViewport = viewport.New(r.innerWidth(), 0)
+	r.showJob(r.detailTable.Cursor())
+	r.view = jobView
 	return nil
-}
-
-func (r *ResultsModel) openURLFromJobDetail() tea.Cmd {
-	if r.detailResult == nil {
-		return nil
-	}
-	idx := r.selectedJobIndex
-	if idx < 0 || idx >= len(r.visibleJobs) {
-		return nil
-	}
-	url := r.visibleJobs[idx].JobURL
-	if strings.TrimSpace(url) == "" {
-		return func() tea.Msg {
-			return resultsErrMsg{err: fmt.Errorf("no job URL for selected record")}
-		}
-	}
-	return func() tea.Msg {
-		cmd := exec.Command("xdg-open", url)
-		if _, err := exec.LookPath("xdg-open"); err != nil {
-			cmd = exec.Command("open", url)
-		}
-		if err := cmd.Start(); err != nil {
-			return resultsErrMsg{err: err}
-		}
-		return nil
-	}
 }
 
 func buildFullJobDetail(jobs []api.JobListing, index int, width int) string {
@@ -675,7 +647,7 @@ func buildFullJobDetail(jobs []api.JobListing, index int, width int) string {
 		return ""
 	}
 	job := jobs[index]
-	sep := strings.Repeat("─", maxInt(width, 10))
+	sep := strings.Repeat("─", max(width, 10))
 	var b strings.Builder
 
 	writeField := func(label, value string) {
@@ -715,13 +687,6 @@ func buildFullJobDetail(jobs []api.JobListing, index int, width int) string {
 	}
 
 	return b.String()
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 func (r *ResultsModel) currentListFilename() string {
@@ -837,7 +802,7 @@ type listWidths struct {
 }
 
 func listColumnWidths(width int) listWidths {
-	w := maxInt(width-10, 40)
+	w := max(width-10, 40)
 	widths := listWidths{
 		id:       3,
 		jobs:     5,
@@ -847,11 +812,11 @@ func listColumnWidths(width int) listWidths {
 	remaining := w - (widths.id + widths.jobs + widths.location + widths.scraped)
 	if remaining < 20 {
 		widths.query = 10
-		widths.filename = maxInt(remaining-10, 8)
+		widths.filename = max(remaining-10, 8)
 		return widths
 	}
-	widths.query = maxInt(remaining/2, 12)
-	widths.filename = maxInt(remaining-widths.query, 12)
+	widths.query = max(remaining/2, 12)
+	widths.filename = max(remaining-widths.query, 12)
 	return widths
 }
 
@@ -864,18 +829,18 @@ type detailWidths struct {
 }
 
 func detailColumnWidths(width int) detailWidths {
-	w := maxInt(width-10, 30)
+	w := max(width-10, 30)
 	widths := detailWidths{posted: 10, source: 9}
 	remaining := w - widths.posted - widths.source
 	if remaining < 20 {
 		widths.title = 10
 		widths.company = 8
-		widths.location = maxInt(remaining-18, 6)
+		widths.location = max(remaining-18, 6)
 		return widths
 	}
-	widths.title = maxInt(remaining/2, 12)
-	widths.company = maxInt(remaining/4, 10)
-	widths.location = maxInt(remaining-widths.title-widths.company, 8)
+	widths.title = max(remaining/2, 12)
+	widths.company = max(remaining/4, 10)
+	widths.location = max(remaining-widths.title-widths.company, 8)
 	return widths
 }
 
@@ -887,23 +852,20 @@ func formatScrapedAt(value string) string {
 	if t, err := time.Parse(time.RFC3339, v); err == nil {
 		return t.Format("Jan 02 15:04")
 	}
-	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-		return t.Format("Jan 02 15:04")
-	}
 	return truncate(v, 16)
 }
 
-func shortenFilename(filename string, max int) string {
-	if max <= 0 {
+func shortenFilename(filename string, limit int) string {
+	if limit <= 0 {
 		return ""
 	}
-	if len(filename) <= max {
+	if len(filename) <= limit {
 		return filename
 	}
-	if max <= 6 {
-		return truncate(filename, max)
+	if limit <= 6 {
+		return truncate(filename, limit)
 	}
-	prefix := maxInt(max-6, 1)
+	prefix := max(limit-6, 1)
 	return filename[:prefix] + "..." + filename[len(filename)-3:]
 }
 

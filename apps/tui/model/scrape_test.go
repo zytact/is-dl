@@ -122,9 +122,9 @@ func TestStartScrapeCmd_LinkedInOnly_DropsUnstopFields(t *testing.T) {
 	mc := &mockClient{}
 	s := newTestScrape(mc)
 	s.inputs[scrapeKeywords].SetValue("Go Engineer")
-	s.sourceSelected[1] = false
-	s.sourceSelected[2] = false
-	s.sourceSelected[3] = false
+	s.groups[scrapeSources].selected[1] = false
+	s.groups[scrapeSources].selected[2] = false
+	s.groups[scrapeSources].selected[3] = false
 
 	s.startCmd()()
 
@@ -143,8 +143,8 @@ func TestStartScrapeCmd_SendsYcombinatorFilters(t *testing.T) {
 	mc := &mockClient{}
 	s := newTestScrape(mc)
 	s.inputs[scrapeKeywords].SetValue("Go Engineer")
-	s.ycombinatorRoleSelected[1] = true
-	s.ycombinatorExperienceIndex = 2
+	s.groups[scrapeYcombinatorRoles].selected[1] = true
+	s.choices[scrapeYcombinatorExperience].index = 2
 	s.toggles[scrapeYcombinatorSkipUsOnly] = true
 
 	s.startCmd()()
@@ -165,8 +165,8 @@ func TestStartScrapeCmd_SendsWellfoundFilters(t *testing.T) {
 	mc := &mockClient{}
 	s := newTestScrape(mc)
 	s.inputs[scrapeKeywords].SetValue("Go Engineer")
-	s.wellfoundRoleSelected[1] = true
-	s.wellfoundExperienceIndex = 2
+	s.groups[scrapeWellfoundRoles].selected[1] = true
+	s.choices[scrapeWellfoundExperience].index = 2
 
 	s.startCmd()()
 
@@ -186,7 +186,7 @@ func TestStartScrapeCmd_YcombinatorWithoutRole_ReturnsNil(t *testing.T) {
 	mc := &mockClient{}
 	s := newTestScrape(mc)
 	s.inputs[scrapeKeywords].SetValue("Go Engineer")
-	s.ycombinatorRoleSelected[0] = false
+	s.groups[scrapeYcombinatorRoles].selected[0] = false
 
 	if cmd := s.startCmd(); cmd != nil {
 		t.Error("expected nil cmd when Y Combinator has no role")
@@ -200,10 +200,10 @@ func TestStartScrapeCmd_NoSource_ReturnsNil(t *testing.T) {
 	mc := &mockClient{}
 	s := newTestScrape(mc)
 	s.inputs[scrapeKeywords].SetValue("Go Engineer")
-	s.sourceSelected[0] = false
-	s.sourceSelected[1] = false
-	s.sourceSelected[2] = false
-	s.sourceSelected[3] = false
+	s.groups[scrapeSources].selected[0] = false
+	s.groups[scrapeSources].selected[1] = false
+	s.groups[scrapeSources].selected[2] = false
+	s.groups[scrapeSources].selected[3] = false
 
 	if cmd := s.startCmd(); cmd != nil {
 		t.Error("expected nil cmd when no source is selected")
@@ -223,7 +223,7 @@ func TestVisibleFields_HidesUnstopFieldsWhenDeselected(t *testing.T) {
 		t.Error("expected unstop roles to be visible by default")
 	}
 
-	s.sourceSelected[1] = false
+	s.groups[scrapeSources].selected[1] = false
 	fields := s.visibleFields()
 	if containsField(fields, scrapeUnstopRoles) || containsField(fields, scrapeUnstopOpportunity) {
 		t.Errorf("expected no unstop fields, got %v", fields)
@@ -232,9 +232,9 @@ func TestVisibleFields_HidesUnstopFieldsWhenDeselected(t *testing.T) {
 
 func TestMoveFocus_SkipsHiddenUnstopFields(t *testing.T) {
 	s := newTestScrape(&mockClient{})
-	s.sourceSelected[1] = false
-	s.sourceSelected[2] = false
-	s.sourceSelected[3] = false
+	s.groups[scrapeSources].selected[1] = false
+	s.groups[scrapeSources].selected[2] = false
+	s.groups[scrapeSources].selected[3] = false
 	s.focusIndex = scrapeSources
 
 	s.moveFocus(1, false)
