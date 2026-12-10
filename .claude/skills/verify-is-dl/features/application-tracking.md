@@ -50,7 +50,7 @@ $D apps add 4477254540 --source linkedin --listing "$EV/manual-listing.json" --j
 
 - `apps add` changes only local state, the log and the listing snapshot. It does not contact an employer.
 - Job metadata comes from the saved run whose copy kept the most: a title and company first, then a description, then the newest. A job no run holds needs `--listing`, which requires `title`, `companyName` and `jobUrl`, takes the board from `--source`, or else its `source` field, and cannot be combined with `--from-run`. Pay and AI signals are derived from its text.
-- Without `--from-run`, the lookup reads every saved run, 32 at a time, and parses only the files whose text names the id. A long history still answers in well under a second. `--from-run` reads its one run in full, so one that will not parse fails with `Run not found` and exit 1.
+- Without `--from-run`, the lookup checks `runs/jobs.index` (validated against each run file's mtime and size) and skips reading unchanged runs that do not hold the id. Only unindexed, modified, or matching runs are read, 32 at a time. `--from-run` reads its one run in full, so one that will not parse fails with `Run not found` and exit 1.
 - A later `apps add` for the same job keeps the first snapshot. `apps show` prints `listing: none` for applications logged before snapshots existed.
 - Current state is the last JSONL record for one `source:jobId`.
 - Use a status accepted by the current CLI. Invalid values exit 2.

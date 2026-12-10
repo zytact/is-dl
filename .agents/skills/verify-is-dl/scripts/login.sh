@@ -25,6 +25,11 @@ if [[ "$(uname -s)" == Linux ]]; then
   export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
 fi
 
+# Pin the resolved Node binary before moving XDG_DATA_HOME so the Vite+ node
+# shim does not re-download Node into the isolated data root.
+node_dir="$(dirname "$(node -p process.execPath)")"
+export PATH="$node_dir:$PATH"
+
 # Only the state directory persists between runs, and only the session file
 # lives in it. Config, data and cache are scratch so this never reads or writes
 # the developer's real is-dl state.

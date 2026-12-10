@@ -73,4 +73,5 @@ The first capture shows the SCRAPE form. RESULTS displays a run also returned by
 - The form is taller than the 40-row pane and scrolls with the focused field, so capture after moving focus to the field you want in the proof.
 - Export writes `results-export.zip` to `$IS_DL_VERIFY_DIR/tui-work/` because that is the TUI working directory.
 - The TUI asks the terminal for clicks and the wheel only, never bare pointer motion, so moving the mouse costs no redraw.
+- Opened runs are cached in a 16-entry LRU, evicted on delete and pruned on list refresh.
 - Key `q` exits the whole app from any screen. Use `b` or `Escape` to leave detail views.

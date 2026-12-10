@@ -29,6 +29,11 @@ if [[ "$(uname -s)" == Linux ]]; then
   export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
 fi
 
+# Pin the resolved Node binary before moving XDG_DATA_HOME so the Vite+ node
+# shim does not re-download Node into the isolated data root.
+node_dir="$(dirname "$(node -p process.execPath)")"
+export PATH="$node_dir:$PATH"
+
 mkdir -p "$run/config" "$run/data" "$run/cache" "$login/state"
 export XDG_CONFIG_HOME="$run/config"
 export XDG_DATA_HOME="$run/data"

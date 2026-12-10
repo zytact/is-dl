@@ -35,7 +35,7 @@ The run id and count in `runs.json` match `search.json`. `latest.json` contains 
 ## Gotchas
 
 - `runs list --limit` takes a positive whole number. `1.5`, `0` and `abc` exit 2 instead of printing a shorter or empty list.
-- `index.json` holds the run list, not a run, in any letter case, so `runs show index` and `runs rm Index` both say `Run not found`.
+- `index.json` holds the run list, not a run, in any letter case, so `runs show index` and `runs rm Index` both say `Run not found`. `jobs.index` sits beside it as a stat-validated job-id index and is never listed or removable as a run.
 - Removing a run leaves the existing seen ledger intact. A missing ledger is rebuilt on the next saved or `--exclude-seen` search using only remaining runs.
 - Config, profiles, or `IS_DL_OUT_DIR` can override the default output even without `--out`.
 - A null job id cannot be tracked and may resurface.
