@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { mapConcurrent } from '../concurrent.ts';
 import { buildCtx, type CliBase, type Ctx } from '../cli-context.ts';
 import { resolveResumeDir } from '../config.ts';
 import { CliError } from '../errors.ts';
@@ -27,6 +29,8 @@ const RESUME_OPTIONS = {
   dir: { type: 'string' },
   out: { type: 'string', short: 'o' },
 } as const;
+
+const BUILD_CONCURRENCY = Math.min(4, availableParallelism());
 
 interface BuildResult {
   variant: string;
@@ -168,8 +172,17 @@ export async function resumeCommand(base: CliBase, argv: string[]): Promise<void
         throw new CliError('USAGE', 'Pass --variant <name> or --all.');
       }
 
+      const outcomes = await mapConcurrent(names, BUILD_CONCURRENCY, (name) =>
+        buildOne(ctx, project, name, outDir).then(
+          (result) => ({ ok: true as const, result }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      );
       const built: BuildResult[] = [];
-      for (const name of names) built.push(await buildOne(ctx, project, name, outDir));
+      for (const outcome of outcomes) {
+        if (!outcome.ok) throw outcome.error;
+        built.push(outcome.result);
+      }
 
       ctx.emit(
         built.map((result) => `${result.variant}: ${result.pages} page - ${result.pdf}`).join('\n'),

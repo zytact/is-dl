@@ -30,7 +30,7 @@ async function scrape(
 
   checkAbort(signal);
 
-  const session = await openBrowser(options.browser, onLog);
+  const session = await openBrowser(options.browser, onLog, { blockAssets: !options.debug });
   if (options.debug) {
     session.page.on('console', (msg) => onLog(`[Browser] ${msg.text()}`));
   }
@@ -94,8 +94,7 @@ async function scrape(
             onLog(`  Title: ${jobDetails.title}, Company: ${jobDetails.companyName}`);
           }
 
-          // Rate limiting: wait between requests
-          await waitOrAbort(signal, 1000 + Math.random() * 2000);
+          if (jobs.length < query.limit) await waitOrAbort(signal, 250 + Math.random() * 350);
         } catch (error) {
           // A session revoked mid-run fails every later job too, so it ends the run.
           await assertSignedIn(session.page);
@@ -121,7 +120,7 @@ async function scrape(
       currentPage++;
       // Deliberate pacing, not a wait for the page: `goToNextPage` already
       // returned once the new results were on screen.
-      await waitOrAbort(signal, 2000);
+      await waitOrAbort(signal, 400);
     }
 
     // Every listing has a description, so none at all means the hook broke.

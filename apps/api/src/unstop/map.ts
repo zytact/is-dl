@@ -75,7 +75,7 @@ function jobTypeText(detail: UnstopJobDetail | null | undefined): string | null 
   return parts.length ? parts.join(' - ') : null;
 }
 
-function locationText(item: UnstopItem): string | null {
+export function unstopLocationText(item: UnstopItem): string | null {
   const cities = (item.locations ?? [])
     .map((entry) => [entry.city, entry.state, entry.country].filter(Boolean).join(', '))
     .filter(Boolean);
@@ -85,6 +85,10 @@ function locationText(item: UnstopItem): string | null {
   if (fallback.length) return fallback.join(' | ');
 
   return item.jobDetail?.type === 'wfh' ? 'Remote' : null;
+}
+
+export function isUnstopRemote(item: UnstopItem): boolean {
+  return /\bremote\b/i.test(jobTypeText(item.jobDetail ?? null) ?? '');
 }
 
 /** Currency arrives as a FontAwesome class name, not a code. */
@@ -183,7 +187,7 @@ export function toJobFacts(item: UnstopItem, now: Date = new Date()): UnstopFact
     companyUrl: item.organisation?.public_url
       ? `https://unstop.com/${item.organisation.public_url}`
       : null,
-    locationText: locationText(item),
+    locationText: unstopLocationText(item),
     postedAtText: relativeDay(postedAtIso, now),
     postedAtIso,
     jobType: jobTypeText(item.jobDetail ?? null),

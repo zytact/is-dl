@@ -138,6 +138,41 @@ describe('ycombinator source', () => {
     );
   });
 
+  test('fetches descriptions concurrently after the first succeeds, in posting order', async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => i + 1);
+    fetchRolePage.mockResolvedValue(ids.map((id) => posting(id)));
+    fetchDescription.mockImplementation(
+      (listing: YcPosting) =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(`About ${listing.id}.`), 100 - listing.id),
+        ),
+    );
+
+    const { jobs } = await run();
+
+    expect(jobs.map((job) => job.jobId)).toEqual(ids.map(String));
+    expect(jobs.map((job) => job.descriptionText)).toEqual(ids.map((id) => `About ${id}.`));
+  });
+
+  test('stops starting description requests once concurrent ones keep failing', async () => {
+    fetchRolePage.mockResolvedValue(Array.from({ length: 20 }, (_, i) => posting(i + 1)));
+    fetchDescription.mockImplementation((listing: YcPosting) =>
+      listing.id === 1
+        ? Promise.resolve('Build.')
+        : Promise.reject(new Error('Y Combinator returned 429 Too Many Requests')),
+    );
+
+    const { jobs, logs } = await run();
+
+    expect(jobs.map((job) => job.jobId)).toEqual(jobs.map((_, i) => String(i + 1)));
+    expect(jobs[0]?.descriptionText).toBe('Build.');
+    expect(jobs.slice(1).every((job) => job.descriptionText === null)).toBe(true);
+    expect(fetchDescription).toHaveBeenCalledTimes(9);
+    expect(
+      logs.filter((line) => line.startsWith('WARNING: listing pages keep failing')),
+    ).toHaveLength(1);
+  });
+
   test('a role page that fails fails the source', async () => {
     fetchRolePage.mockRejectedValue(new Error('Y Combinator returned 404 Not Found'));
     await expect(
