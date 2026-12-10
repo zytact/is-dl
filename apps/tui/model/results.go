@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,53 @@ type ResultsModel struct {
 
 	lastExportPath string
 	lastError      string
+
+	runs runCache
+}
+
+const runCacheLimit = 16
+
+type runCache struct {
+	byFilename map[string]*api.ResultFile
+	order      []string
+}
+
+func (c *runCache) get(filename string) (*api.ResultFile, bool) {
+	result, ok := c.byFilename[filename]
+	if ok {
+		c.order = append(slices.DeleteFunc(c.order, func(name string) bool { return name == filename }), filename)
+	}
+	return result, ok
+}
+
+func (c *runCache) put(filename string, result *api.ResultFile) {
+	if c.byFilename == nil {
+		c.byFilename = map[string]*api.ResultFile{}
+	}
+	c.remove(filename)
+	c.byFilename[filename] = result
+	c.order = append(c.order, filename)
+	for len(c.order) > runCacheLimit {
+		delete(c.byFilename, c.order[0])
+		c.order = c.order[1:]
+	}
+}
+
+func (c *runCache) remove(filename string) {
+	delete(c.byFilename, filename)
+	c.order = slices.DeleteFunc(c.order, func(name string) bool { return name == filename })
+}
+
+func (c *runCache) retain(rows []api.ResultMeta) {
+	listed := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		listed[row.Filename] = true
+	}
+	for _, filename := range slices.Clone(c.order) {
+		if !listed[filename] {
+			c.remove(filename)
+		}
+	}
 }
 
 func NewResults(client api.APIClient) *ResultsModel {
@@ -290,6 +338,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		return r, nil
 	case resultsListMsg:
 		r.rows = msg.rows
+		r.runs.retain(msg.rows)
 		r.loading = false
 		r.loaded = true
 		r.confirmDeleteFilename = ""
@@ -303,6 +352,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		r.applyListCursorAfterRefresh()
 		return r, nil
 	case resultDetailMsg:
+		r.runs.put(msg.filename, msg.result)
 		r.view = runView
 		r.detailResult = msg.result
 		r.detailFilename = msg.filename
@@ -319,6 +369,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		r.deletingFilename = ""
 		return r, nil
 	case resultDeletedMsg:
+		r.runs.remove(msg.filename)
 		if msg.filename == r.detailFilename {
 			r.view = runListView
 			r.detailResult = nil
@@ -481,6 +532,11 @@ func (r *ResultsModel) openDetailCmd() tea.Cmd {
 		return nil
 	}
 	filename := r.rows[idx].Filename
+	if cached, ok := r.runs.get(filename); ok {
+		return func() tea.Msg {
+			return resultDetailMsg{filename: filename, result: cached}
+		}
+	}
 	return func() tea.Msg {
 		res, err := r.client.GetResult(filename)
 		if err != nil {

@@ -11,6 +11,9 @@ fi
 
 # shellcheck disable=SC1090
 . "$session_file"
+if [[ -n "${IS_DL_VERIFY_NODE_DIR:-}" ]]; then
+  export PATH="$IS_DL_VERIFY_NODE_DIR:$PATH"
+fi
 
 if [[ "${1:-}" == "--tty" ]]; then
   shift

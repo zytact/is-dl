@@ -44,7 +44,7 @@ The before-and-after screenshots show the real clicks and resulting screens. The
 - `APPLY_LINK` opens Y Combinator's sign-in. Capture it, never follow it.
 - The website calls `/api` on its own origin. Vite dev and preview forward it to `IS_DL_API_URL`, else `http://localhost:3000`.
 - Search completion is asynchronous. Waiting only for the POST response proves nothing about the result.
-- Result rows fade in one after another, but only the first ten are staggered, so the whole list is in place within about a second however many runs there are. Wait a second after `DATA_REPOSITORIES` before a screenshot.
+- Result rows fade in over 0.15s with a 0.02s stagger capped at ten rows, so the whole list settles within half a second however many runs there are. Switching between the list and inspector or between jobs is immediate with no blocking exit transition, and opened runs are cached in an in-memory 16-entry LRU pruned on list refresh and delete.
 - Row action icons have stable `title` values. Prefer them over coordinates.
 - `click-text` matches exact text, so target the query span rather than the entire row.
 - `Purge Record` opens a confirmation; `Purge` deletes the run. `EXPORT ALL` downloads the ZIP.

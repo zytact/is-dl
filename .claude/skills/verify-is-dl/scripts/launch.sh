@@ -98,6 +98,11 @@ tui_sha="$(node -e 'const{createHash}=require("node:crypto"),{readFileSync}=requ
 # isolating the cache hides the Chromium the developer already installed and
 # every LinkedIn proof fails as a missing dependency. Pin the registry to the
 # host's before the cache moves. is-dl's own cache stays isolated.
+# Pin the resolved Node binary before moving XDG_DATA_HOME so the Vite+ node
+# shim does not re-download Node into the isolated data root.
+node_dir="$(dirname "$(node -p process.execPath)")"
+export PATH="$node_dir:$PATH"
+
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
 
 export XDG_CONFIG_HOME="$run/config"
@@ -193,6 +198,7 @@ done
   printf 'export XDG_STATE_HOME=%q\n' "$XDG_STATE_HOME"
   printf 'export XDG_CACHE_HOME=%q\n' "$XDG_CACHE_HOME"
   printf 'export PLAYWRIGHT_BROWSERS_PATH=%q\n' "$PLAYWRIGHT_BROWSERS_PATH"
+  printf 'export IS_DL_VERIFY_NODE_DIR=%q\n' "$node_dir"
 } >"$session"
 
 "$here/doctor.sh"
