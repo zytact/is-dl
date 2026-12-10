@@ -17,8 +17,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
-import { deleteRun, downloadFrom } from '../api';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { deleteRun, downloadFrom, fetchRun, getCachedRun } from '../api';
 import {
   type AiAgentConfidence,
   type AiAgentSignals,
@@ -44,8 +44,7 @@ interface ResultsInspectorProps {
 }
 
 export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspectorProps) {
-  const [data, setData] = useState<PersistedRun | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<PersistedRun | null>(() => getCachedRun(filename) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<JobListing | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -56,20 +55,21 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
   const [openSourceError, setOpenSourceError] = useState<JobSource | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`/api/results/${filename}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch data payload');
-        return res.json();
-      })
-      .then((json: PersistedRun) => {
-        setData(json);
-        setLoading(false);
-      })
-      .catch((err) => {
-        setError(err.message);
-        setLoading(false);
+    setError(null);
+    const cached = getCachedRun(filename);
+    if (cached) {
+      setData(cached);
+      return;
+    }
+    setData(null);
+    const controller = new AbortController();
+    fetchRun(filename, controller.signal)
+      .then(setData)
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'Failed to fetch data payload');
       });
+    return () => controller.abort();
   }, [filename]);
 
   const jobs = useMemo(() => data?.jobs ?? [], [data]);
@@ -85,16 +85,14 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
       }),
     [jobs, aiAgentFilter, sourceFilter],
   );
+  const aiMatchCount = useMemo(
+    () => jobs.filter((job) => job.aiAgentSignals.detected).length,
+    [jobs],
+  );
+  const activeJob =
+    selectedJob && filteredJobs.includes(selectedJob) ? selectedJob : (filteredJobs[0] ?? null);
 
-  useEffect(() => {
-    if (!data) return;
-    if (selectedJob && filteredJobs.includes(selectedJob)) {
-      return;
-    }
-    setSelectedJob(filteredJobs[0] || null);
-  }, [data, filteredJobs, selectedJob]);
-
-  if (loading) {
+  if (!data && !error) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-brand-panel brutal-border p-1">
         <div className="w-16 h-16 border-4 border-brand-border border-t-brand-accent rounded-full animate-spin mb-4" />
@@ -142,14 +140,12 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
     );
 
   const { meta } = data;
-  const aiMatchCount = jobs.filter((job) => job.aiAgentSignals.detected).length;
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.98 }}
+      initial={{ opacity: 0, scale: 0.99 }}
       animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
+      transition={{ duration: 0.15, ease: 'easeOut' }}
       className="flex-1 flex flex-col h-full min-h-0 bg-brand-panel brutal-border relative overflow-hidden"
     >
       {/* Header */}
@@ -350,69 +346,14 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
             </div>
           </div>
           <div className="flex-1 overflow-y-auto min-h-0 scrollbar-cyber p-2 flex flex-col gap-2">
-            {filteredJobs.map((job, idx) => {
-              const signals = job.aiAgentSignals;
-              const isActive = selectedJob === job;
-              return (
-                <button
-                  key={`${getJobKey(job)}:${idx}`}
-                  type="button"
-                  onClick={() => setSelectedJob(job)}
-                  className={`w-full text-left p-3 border font-mono transition-all duration-200 relative group overflow-hidden shrink-0 ${
-                    isActive
-                      ? 'border-brand-cyan bg-brand-cyan/5 text-brand-text brutal-shadow-cyan z-10'
-                      : 'border-brand-border bg-brand-panel text-brand-muted hover:border-brand-muted hover:bg-[#151515]'
-                  }`}
-                >
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="text-[10px] uppercase tracking-widest border border-brand-border bg-brand-dark px-1 text-brand-muted">
-                      {SOURCE_LABELS[job.source]}
-                    </span>
-                    <span className="text-[10px] text-brand-ok">
-                      {job.postedAtText || 'UNKNOWN'}
-                    </span>
-                  </div>
-                  <h3
-                    className={`font-display text-lg leading-tight mb-1 truncate ${
-                      isActive ? 'text-brand-cyan font-bold' : 'text-brand-text'
-                    }`}
-                  >
-                    {job.title || 'Untitled Role'}
-                  </h3>
-                  {signals.detected && signals.confidence && (
-                    <div
-                      className={`mb-2 inline-flex items-center gap-1 border px-2 py-1 text-[10px] uppercase tracking-widest ${aiBadgeClass(signals.confidence)}`}
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      AI: {shortConfidence(signals.confidence)}
-                    </div>
-                  )}
-                  <div className="flex justify-between items-center text-xs mt-3">
-                    <span className="truncate max-w-[60%]">
-                      {job.companyName || 'Unknown Company'}
-                    </span>
-                    <span className="flex items-center gap-1 opacity-70">
-                      <MapPin className="w-3 h-3" />
-                      {(job.locationText || 'Unknown').split(',')[0]}
-                    </span>
-                  </div>
-
-                  {/* Active Indicator */}
-                  {isActive && (
-                    <motion.div
-                      layoutId="active-indicator"
-                      className="absolute left-0 top-0 bottom-0 w-1 bg-brand-cyan"
-                      initial={false}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 300,
-                        damping: 30,
-                      }}
-                    />
-                  )}
-                </button>
-              );
-            })}
+            {filteredJobs.map((job, idx) => (
+              <JobRow
+                key={`${getJobKey(job)}:${idx}`}
+                job={job}
+                isActive={activeJob === job}
+                onSelect={setSelectedJob}
+              />
+            ))}
             {filteredJobs.length === 0 && (
               <div className="p-6 text-center text-xs font-mono uppercase tracking-widest text-brand-muted border border-brand-border bg-brand-panel">
                 NO ENTITIES MATCH FILTER
@@ -423,137 +364,197 @@ export function ResultsInspector({ filename, onBack, onDeleted }: ResultsInspect
 
         {/* Right: Job Detail */}
         <div className="flex-1 bg-brand-panel h-full overflow-hidden flex flex-col relative min-w-0">
-          <AnimatePresence mode="wait">
-            {selectedJob ? (
-              <motion.div
-                key={getJobKey(selectedJob)}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.2 }}
-                className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 scrollbar-cyber"
-              >
-                {/* Detail Header */}
-                <div className="p-8 border-b border-brand-border relative bg-[#0a0a0a] overflow-hidden shrink-0">
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-brand-cyan/5 rounded-full blur-3xl pointer-events-none" />
-                  <div className="absolute top-4 right-4 text-[10px] font-mono text-brand-muted tracking-widest border border-brand-border p-1">
-                    TARGET_ID :: {getJobKey(selectedJob)}
-                  </div>
+          {activeJob ? (
+            <motion.div
+              key={getJobKey(activeJob)}
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.12 }}
+              className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 scrollbar-cyber"
+            >
+              <div className="p-8 border-b border-brand-border relative bg-[#0a0a0a] overflow-hidden shrink-0">
+                <div className="absolute top-0 right-0 w-64 h-64 bg-brand-cyan/5 rounded-full blur-3xl pointer-events-none" />
+                <div className="absolute top-4 right-4 text-[10px] font-mono text-brand-muted tracking-widest border border-brand-border p-1">
+                  TARGET_ID :: {getJobKey(activeJob)}
+                </div>
 
-                  <h1 className="text-4xl md:text-5xl font-display font-bold text-brand-text mt-4 mb-2 tracking-tight">
-                    {selectedJob.title || 'Untitled Role'}
-                  </h1>
+                <h1 className="text-4xl md:text-5xl font-display font-bold text-brand-text mt-4 mb-2 tracking-tight">
+                  {activeJob.title || 'Untitled Role'}
+                </h1>
 
-                  <div className="flex flex-wrap items-center gap-4 text-sm font-mono mt-6">
-                    {selectedJob.companyUrl ? (
-                      <a
-                        href={selectedJob.companyUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2 text-brand-cyan hover:underline group"
-                      >
-                        <Globe className="w-4 h-4" />
-                        <span className="group-hover:text-white transition-colors">
-                          {selectedJob.companyName || 'Unknown Company'}
-                        </span>
-                      </a>
-                    ) : (
-                      <div className="flex items-center gap-2 text-brand-cyan">
-                        <Globe className="w-4 h-4" />
-                        {selectedJob.companyName || 'Unknown Company'}
-                      </div>
-                    )}
-                    <span className="text-brand-border">|</span>
-                    <div className="flex items-center gap-2 text-brand-muted">
-                      <MapPin className="w-4 h-4" />
-                      {selectedJob.locationText || 'Unknown'}
-                    </div>
-                    <span className="text-brand-border">|</span>
-                    <div className="flex items-center gap-2 text-brand-muted">
-                      <Calendar className="w-4 h-4" />
-                      {selectedJob.postedAtText || 'Unknown'}
-                    </div>
-                    <span className="text-brand-border">|</span>
-                    <div className="flex items-center gap-2 text-brand-muted">
-                      <Server className="w-4 h-4" />
-                      {SOURCE_LABELS[selectedJob.source]}
-                    </div>
-                  </div>
-
-                  <div className="mt-8 flex gap-4">
+                <div className="flex flex-wrap items-center gap-4 text-sm font-mono mt-6">
+                  {activeJob.companyUrl ? (
                     <a
-                      href={selectedJob.jobUrl}
+                      href={activeJob.companyUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="brutal-btn !border-brand-cyan !text-brand-cyan hover:!bg-brand-cyan hover:!text-brand-dark flex items-center gap-2 text-sm"
+                      className="flex items-center gap-2 text-brand-cyan hover:underline group"
                     >
-                      ACCESS_SOURCE <ExternalLink className="w-4 h-4" />
+                      <Globe className="w-4 h-4" />
+                      <span className="group-hover:text-white transition-colors">
+                        {activeJob.companyName || 'Unknown Company'}
+                      </span>
                     </a>
-                    {selectedJob.applyUrl && (
-                      <a
-                        href={selectedJob.applyUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="brutal-btn flex items-center gap-2 text-sm"
-                      >
-                        APPLY_LINK <ExternalLink className="w-4 h-4" />
-                      </a>
-                    )}
-                    {selectedJob.jobType && (
-                      <div className="px-4 py-2 border border-brand-border bg-brand-dark text-xs font-mono text-brand-muted flex items-center">
-                        TYPE: {selectedJob.jobType.replace(/\s+/g, ' ').trim()}
-                      </div>
-                    )}
+                  ) : (
+                    <div className="flex items-center gap-2 text-brand-cyan">
+                      <Globe className="w-4 h-4" />
+                      {activeJob.companyName || 'Unknown Company'}
+                    </div>
+                  )}
+                  <span className="text-brand-border">|</span>
+                  <div className="flex items-center gap-2 text-brand-muted">
+                    <MapPin className="w-4 h-4" />
+                    {activeJob.locationText || 'Unknown'}
+                  </div>
+                  <span className="text-brand-border">|</span>
+                  <div className="flex items-center gap-2 text-brand-muted">
+                    <Calendar className="w-4 h-4" />
+                    {activeJob.postedAtText || 'Unknown'}
+                  </div>
+                  <span className="text-brand-border">|</span>
+                  <div className="flex items-center gap-2 text-brand-muted">
+                    <Server className="w-4 h-4" />
+                    {SOURCE_LABELS[activeJob.source]}
                   </div>
                 </div>
 
-                {/* Detail Content */}
-                <div className="p-8 flex flex-col gap-8 font-mono text-sm leading-relaxed shrink-0">
-                  <PayPanel pay={selectedJob.pay} />
-
-                  {selectedJob.aiAgentSignals.detected && (
-                    <AiAgentSignalsPanel signals={selectedJob.aiAgentSignals} />
+                <div className="mt-8 flex gap-4">
+                  <a
+                    href={activeJob.jobUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="brutal-btn !border-brand-cyan !text-brand-cyan hover:!bg-brand-cyan hover:!text-brand-dark flex items-center gap-2 text-sm"
+                  >
+                    ACCESS_SOURCE <ExternalLink className="w-4 h-4" />
+                  </a>
+                  {activeJob.applyUrl && (
+                    <a
+                      href={activeJob.applyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="brutal-btn flex items-center gap-2 text-sm"
+                    >
+                      APPLY_LINK <ExternalLink className="w-4 h-4" />
+                    </a>
                   )}
+                  {activeJob.jobType && (
+                    <div className="px-4 py-2 border border-brand-border bg-brand-dark text-xs font-mono text-brand-muted flex items-center">
+                      TYPE: {activeJob.jobType.replace(/\s+/g, ' ').trim()}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-                  {selectedJob.descriptionText && (
+              <div className="p-8 flex flex-col gap-8 font-mono text-sm leading-relaxed shrink-0">
+                <PayPanel pay={activeJob.pay} />
+
+                {activeJob.aiAgentSignals.detected && (
+                  <AiAgentSignalsPanel signals={activeJob.aiAgentSignals} />
+                )}
+
+                {activeJob.descriptionText && (
+                  <div className="space-y-4">
+                    <h3 className="text-xl font-display text-brand-accent tracking-widest font-bold flex items-center gap-2">
+                      <ChevronRight className="w-5 h-5" /> PAYLOAD_DESCRIPTION
+                    </h3>
+                    <div className="text-brand-text/80 whitespace-pre-wrap bg-brand-dark/50 border-l-2 border-brand-border p-4 pl-6">
+                      {activeJob.descriptionText}
+                    </div>
+                  </div>
+                )}
+
+                {activeJob.requirementsText &&
+                  activeJob.requirementsText !== activeJob.descriptionText && (
                     <div className="space-y-4">
-                      <h3 className="text-xl font-display text-brand-accent tracking-widest font-bold flex items-center gap-2">
-                        <ChevronRight className="w-5 h-5" /> PAYLOAD_DESCRIPTION
+                      <h3 className="text-xl font-display text-brand-cyan tracking-widest font-bold flex items-center gap-2">
+                        <ChevronRight className="w-5 h-5" /> TARGET_REQUIREMENTS
                       </h3>
                       <div className="text-brand-text/80 whitespace-pre-wrap bg-brand-dark/50 border-l-2 border-brand-border p-4 pl-6">
-                        {selectedJob.descriptionText}
+                        {activeJob.requirementsText}
                       </div>
                     </div>
                   )}
 
-                  {selectedJob.requirementsText &&
-                    selectedJob.requirementsText !== selectedJob.descriptionText && (
-                      <div className="space-y-4">
-                        <h3 className="text-xl font-display text-brand-cyan tracking-widest font-bold flex items-center gap-2">
-                          <ChevronRight className="w-5 h-5" /> TARGET_REQUIREMENTS
-                        </h3>
-                        <div className="text-brand-text/80 whitespace-pre-wrap bg-brand-dark/50 border-l-2 border-brand-border p-4 pl-6">
-                          {selectedJob.requirementsText}
-                        </div>
-                      </div>
-                    )}
-
-                  <div className="mt-8 border-t border-brand-border pt-4 text-xs text-brand-muted">
-                    END OF RECORD.
-                  </div>
+                <div className="mt-8 border-t border-brand-border pt-4 text-xs text-brand-muted">
+                  END OF RECORD.
                 </div>
-              </motion.div>
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-brand-muted font-mono uppercase tracking-widest">
-                SELECT AN ENTITY TO INSPECT
               </div>
-            )}
-          </AnimatePresence>
+            </motion.div>
+          ) : (
+            <div className="flex-1 flex items-center justify-center text-brand-muted font-mono uppercase tracking-widest">
+              SELECT AN ENTITY TO INSPECT
+            </div>
+          )}
         </div>
       </div>
     </motion.div>
   );
 }
+
+const JobRow = memo(function JobRow({
+  job,
+  isActive,
+  onSelect,
+}: {
+  job: JobListing;
+  isActive: boolean;
+  onSelect: (job: JobListing) => void;
+}) {
+  const signals = job.aiAgentSignals;
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(job)}
+      className={`w-full text-left p-3 border font-mono transition-all duration-200 relative group overflow-hidden shrink-0 ${
+        isActive
+          ? 'border-brand-cyan bg-brand-cyan/5 text-brand-text brutal-shadow-cyan z-10'
+          : 'border-brand-border bg-brand-panel text-brand-muted hover:border-brand-muted hover:bg-[#151515]'
+      }`}
+    >
+      <div className="flex justify-between items-start mb-2">
+        <span className="text-[10px] uppercase tracking-widest border border-brand-border bg-brand-dark px-1 text-brand-muted">
+          {SOURCE_LABELS[job.source]}
+        </span>
+        <span className="text-[10px] text-brand-ok">{job.postedAtText || 'UNKNOWN'}</span>
+      </div>
+      <h3
+        className={`font-display text-lg leading-tight mb-1 truncate ${
+          isActive ? 'text-brand-cyan font-bold' : 'text-brand-text'
+        }`}
+      >
+        {job.title || 'Untitled Role'}
+      </h3>
+      {signals.detected && signals.confidence && (
+        <div
+          className={`mb-2 inline-flex items-center gap-1 border px-2 py-1 text-[10px] uppercase tracking-widest ${aiBadgeClass(signals.confidence)}`}
+        >
+          <Sparkles className="w-3 h-3" />
+          AI: {shortConfidence(signals.confidence)}
+        </div>
+      )}
+      <div className="flex justify-between items-center text-xs mt-3">
+        <span className="truncate max-w-[60%]">{job.companyName || 'Unknown Company'}</span>
+        <span className="flex items-center gap-1 opacity-70">
+          <MapPin className="w-3 h-3" />
+          {(job.locationText || 'Unknown').split(',')[0]}
+        </span>
+      </div>
+
+      {isActive && (
+        <motion.div
+          layoutId="active-indicator"
+          className="absolute left-0 top-0 bottom-0 w-1 bg-brand-cyan"
+          initial={false}
+          transition={{
+            type: 'spring',
+            stiffness: 300,
+            damping: 30,
+          }}
+        />
+      )}
+    </button>
+  );
+});
 
 const AI_AGENT_FILTERS: Array<{ value: AiAgentFilter; label: string }> = [
   { value: 'all', label: 'All Jobs' },

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -216,5 +217,73 @@ func TestRunView_DescribesTheJobLeftOpenInJobView(t *testing.T) {
 	}
 	if !strings.Contains(r.detailViewport.View(), "https://unstop.test/2") {
 		t.Errorf("expected the second job's description, got:\n%s", r.detailViewport.View())
+	}
+}
+
+func openListedRun(r *ResultsModel) *ResultsModel {
+	r, cmd := r.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	r, _ = r.Update(cmd())
+	return r
+}
+
+func listedRuns(filenames ...string) resultsListMsg {
+	rows := make([]api.ResultMeta, 0, len(filenames))
+	for _, filename := range filenames {
+		rows = append(rows, api.ResultMeta{Filename: filename})
+	}
+	return resultsListMsg{rows: rows}
+}
+
+func TestOpenRun_ReopeningUsesTheCachedRun(t *testing.T) {
+	mc := &mockClient{getResultOut: sourcedResult()}
+	r := newTestResults(mc)
+	r, _ = r.Update(listedRuns("a.json"))
+
+	r = openListedRun(r)
+	r, _ = r.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	r = openListedRun(r)
+
+	if mc.getResultCalls != 1 {
+		t.Errorf("expected one fetch, got %d", mc.getResultCalls)
+	}
+	if r.view != runView || r.detailFilename != "a.json" {
+		t.Errorf("expected a.json open, got view %d file %q", r.view, r.detailFilename)
+	}
+}
+
+func TestOpenRun_DeletedRunIsFetchedAgain(t *testing.T) {
+	mc := &mockClient{getResultOut: sourcedResult()}
+	r := newTestResults(mc)
+	r, _ = r.Update(listedRuns("a.json"))
+	r = openListedRun(r)
+
+	r, _ = r.Update(resultDeletedMsg{filename: "a.json"})
+	r, _ = r.Update(listedRuns("a.json"))
+	fresh := sourcedResult()
+	mc.getResultOut = fresh
+	r = openListedRun(r)
+
+	if mc.getResultCalls != 2 {
+		t.Errorf("expected a second fetch after delete, got %d", mc.getResultCalls)
+	}
+	if r.detailResult != fresh {
+		t.Error("expected the freshly fetched run")
+	}
+}
+
+func TestRunCache_KeepsTheMostRecentRuns(t *testing.T) {
+	var cache runCache
+	for i := range runCacheLimit + 1 {
+		cache.put(fmt.Sprintf("%d.json", i), &api.ResultFile{})
+	}
+
+	if len(cache.byFilename) != runCacheLimit || len(cache.order) != runCacheLimit {
+		t.Fatalf("expected %d cached runs, got %d", runCacheLimit, len(cache.byFilename))
+	}
+	if _, ok := cache.get("0.json"); ok {
+		t.Error("expected the oldest run evicted")
+	}
+	if _, ok := cache.get(fmt.Sprintf("%d.json", runCacheLimit)); !ok {
+		t.Error("expected the newest run cached")
 	}
 }
