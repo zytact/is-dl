@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.2](https://github.com/zytact/is-dl/compare/v0.3.1...v0.3.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ai-agents:** count Continue only next to other coding tools or IDE text ([5bb6f3f](https://github.com/zytact/is-dl/commit/5bb6f3f22d9409137acf5d272520d82a877bc4d7))
+* **ai-agents:** match Continue in tool lists and continue.dev, not at clause starts ([407d5ff](https://github.com/zytact/is-dl/commit/407d5ff52e8903658e175fb01a937643d1cc409d))
+* close seven invariant holes, from a fake exit 5 to a racy scrape slot ([#93](https://github.com/zytact/is-dl/issues/93)) ([6aceb80](https://github.com/zytact/is-dl/commit/6aceb8042937c7ce4a397d50ca540fe2dad0a026))
+* guard every past bug fix with a property test, and fix the three they caught ([#94](https://github.com/zytact/is-dl/issues/94)) ([baf7cb4](https://github.com/zytact/is-dl/commit/baf7cb46c7653cff751b452a7467df7533a64e97))
+
+
+### Performance Improvements
+
+* find saved jobs 3x faster and drop LinkedIn's fixed 3s wait ([#101](https://github.com/zytact/is-dl/issues/101)) ([b1018c2](https://github.com/zytact/is-dl/commit/b1018c20d274c620fd8dcf77ed8f4dc2420da730))
+
 ## [0.3.1](https://github.com/zytact/is-dl/compare/v0.3.0...v0.3.1) (2026-11-16)
 
 
