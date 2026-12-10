@@ -11,6 +11,7 @@ import {
   readRun,
   removeRun,
   RunNotFoundError,
+  runFilePath,
   runIdFromFilename,
   saveRun,
 } from './runs.ts';
@@ -103,7 +104,7 @@ async function resultsList(paths: AppPaths, cache: ReadCache): Promise<Response>
 }
 
 async function runFileResponse(paths: AppPaths, cache: ReadCache, runId: string) {
-  const file = await statOrNull(join(paths.runsDir, `${runId}.json`));
+  const file = await statOrNull(runFilePath(paths, runId));
   const cached = cache.runs.get(runId);
   if (file && cached && cached.mtimeNs === file.mtimeNs && cached.size === file.size) {
     cache.runs.delete(runId);

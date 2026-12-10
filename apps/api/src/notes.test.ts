@@ -2,6 +2,7 @@ import { mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { parse as parseYaml } from 'yaml';
 import { describe, expect, test } from 'vite-plus/test';
 import { ensureDir } from './fs.ts';
 import {
@@ -20,6 +21,7 @@ import {
   updateNote,
   writeNote,
 } from './notes.ts';
+import { isRecord } from './parse.ts';
 import type { AppPaths } from './paths.ts';
 import { constantFrom, forAll, map, oneOf, record, type Sample, string } from './property.ts';
 
@@ -302,6 +304,56 @@ describe('parsing', () => {
     const parsed = parseNote(UNSTOP_4055, 'x', '/tmp/x.md', '---\ntitle: T\n---\n---\nBody.');
     expect(parsed.title).toBe('T');
     expect(parsed.body).toBe('---\nBody.');
+  });
+
+  test.each([
+    'Backend Intern',
+    'null',
+    '2026-09-03T10:15:00.000Z',
+    '2026-09-03',
+    'Role: Backend',
+    'Role:',
+    'C# developer',
+    'Acme #1',
+    '"quoted"',
+    "it's",
+    'true',
+    'False',
+    'yes',
+    'No',
+    'on',
+    '42',
+    '3rd shift',
+    '0x1F',
+    'Zürich office',
+    '東京',
+    '~',
+    '- item',
+    '[a, b]',
+    '{a: b}',
+    '*anchor',
+    '&ref',
+    '|',
+    '>',
+    '@handle',
+    '`code`',
+    '%percent',
+  ])('reads front matter value %j the way YAML does', (value) => {
+    const yaml = `title: T\ncompany: ${value}\n`;
+    const fast = () => parseNote(UNSTOP_4055, 'x', '/tmp/x.md', `---\n${yaml}---\nBody.`).company;
+    const full = () => {
+      const front: unknown = parseYaml(yaml);
+      const company = isRecord(front) ? front.company : undefined;
+      return typeof company === 'string' && company.trim() ? company : null;
+    };
+    const outcome = (read: () => string | null) => {
+      try {
+        return { company: read() };
+      } catch {
+        return { threw: true };
+      }
+    };
+    expect(outcome(fast)).toEqual(outcome(full));
   });
 });
 

@@ -254,15 +254,29 @@ export async function updateNote(
   return { note, changed };
 }
 
-export async function readJobNotes(paths: AppPaths, ref: JobRef): Promise<Note[]> {
+interface NoteFile {
+  ref: JobRef;
+  id: string;
+  file: string;
+}
+
+async function noteFilesOf(paths: AppPaths, ref: JobRef): Promise<NoteFile[]> {
   const dir = jobNotesDir(paths, ref);
   if (!existsSync(dir)) return [];
-  const entries = (await readdir(dir)).filter((entry) => entry.endsWith('.md'));
-  const notes = await mapConcurrent(entries, CONCURRENT_FILE_READS, async (entry) => {
-    const file = join(dir, entry);
-    return parseNote(ref, entry.slice(0, -3), file, await readFile(file, 'utf-8'));
-  });
+  return (await readdir(dir))
+    .filter((entry) => entry.endsWith('.md'))
+    .map((entry) => ({ ref, id: entry.slice(0, -3), file: join(dir, entry) }));
+}
+
+async function readNoteFiles(noteFiles: readonly NoteFile[]): Promise<Note[]> {
+  const notes = await mapConcurrent(noteFiles, CONCURRENT_FILE_READS, async ({ ref, id, file }) =>
+    parseNote(ref, id, file, await readFile(file, 'utf-8')),
+  );
   return notes.sort(byNewest);
+}
+
+export async function readJobNotes(paths: AppPaths, ref: JobRef): Promise<Note[]> {
+  return readNoteFiles(await noteFilesOf(paths, ref));
 }
 
 export async function listNotes(
@@ -274,8 +288,10 @@ export async function listNotes(
   const refs = jobId
     ? sources.map((source) => ({ source, jobId }))
     : (await Promise.all(sources.map((source) => noteRefsIn(paths, source)))).flat();
-  const notes = await mapConcurrent(refs, CONCURRENT_FILE_READS, (ref) => readJobNotes(paths, ref));
-  return notes.flat().sort(byNewest);
+  const noteFiles = await mapConcurrent(refs, CONCURRENT_FILE_READS, (ref) =>
+    noteFilesOf(paths, ref),
+  );
+  return readNoteFiles(noteFiles.flat());
 }
 
 async function noteRefsIn(paths: AppPaths, source: JobSource): Promise<JobRef[]> {
