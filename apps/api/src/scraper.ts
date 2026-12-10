@@ -1,4 +1,3 @@
-import { linkedinSource } from './linkedin/source.ts';
 import { runSources, type SourceRunner } from './sources.ts';
 import type {
   JobSource,
@@ -24,7 +23,13 @@ export interface ScrapeRequest {
 }
 
 const RUNNERS: Record<JobSource, (request: ScrapeRequest) => SourceRunner> = {
-  linkedin: (request) => linkedinSource(request.linkedin),
+  linkedin: (request) => ({
+    source: 'linkedin',
+    run: async (query, ctx) => {
+      const { linkedinSource } = await import('./linkedin/source.ts');
+      return linkedinSource(request.linkedin).run(query, ctx);
+    },
+  }),
   unstop: (request) => unstopSource(request.unstop),
   ycombinator: (request) => ycombinatorSource(request.ycombinator),
   wellfound: (request) => wellfoundSource(request.wellfound),

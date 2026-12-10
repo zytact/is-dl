@@ -22,7 +22,7 @@ async function linkedinChecks(
   sessionFile: string,
 ): Promise<{ checks: Check[]; browserReady: boolean }> {
   if (!cdp) {
-    const chromium = chromiumExecutable();
+    const chromium = await chromiumExecutable();
     const session = await storedLogin(sessionFile);
     const checks = [
       {

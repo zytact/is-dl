@@ -20,6 +20,7 @@ export function companyBlocklist(entries: readonly string[]): BlockedCompanies {
     .map(words)
     .filter(Boolean)
     .map((phrase) => ` ${phrase} `);
+  if (phrases.length === 0) return { has: () => false };
   return {
     has: (companyName) => {
       const name = ` ${words(companyName)} `;
