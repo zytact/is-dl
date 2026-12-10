@@ -187,12 +187,31 @@ export async function openBrowser(
   return session;
 }
 
-const HEAVY_RESOURCE_TYPES = new Set(['image', 'media', 'font']);
+const HEAVY_ASSET_EXTENSIONS = [
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'svg',
+  'ico',
+  'woff',
+  'woff2',
+  'ttf',
+  'otf',
+  'mp4',
+  'webm',
+];
+
+const HEAVY_ASSET_URL_PATTERNS = HEAVY_ASSET_EXTENSIONS.flatMap((extension) => [
+  `*.${extension}`,
+  `*.${extension}?*`,
+]);
 
 async function blockHeavyAssets(page: Page): Promise<void> {
-  await page.route('**/*', (route) =>
-    HEAVY_RESOURCE_TYPES.has(route.request().resourceType()) ? route.abort() : route.continue(),
-  );
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setBlockedURLs', { urls: HEAVY_ASSET_URL_PATTERNS });
 }
 
 async function openSession(

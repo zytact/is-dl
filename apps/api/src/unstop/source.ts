@@ -1,13 +1,7 @@
 import { checkAbort, type SourceContext, type SourceRunner, sourceGate } from '../sources.ts';
 import type { JobListing, SearchQuery, UnstopOptions } from '../types.ts';
 import { fetchPage, type UnstopItem } from './api.ts';
-import {
-  classify,
-  isUnstopRemote,
-  toJobFacts,
-  type UnstopFacts,
-  unstopLocationText,
-} from './map.ts';
+import { classify, isRemote, toJobFacts, type UnstopFacts, locationText } from './map.ts';
 
 /**
  * `searchTerm` on the endpoint matches titles only and returns nothing for most
@@ -25,7 +19,7 @@ function matchesKeywords(job: UnstopFacts, tokens: readonly string[]): boolean {
 
 function matchesLocation(item: UnstopItem, location: string): boolean {
   if (!location) return true;
-  return (unstopLocationText(item) ?? '').toLowerCase().includes(location);
+  return (locationText(item) ?? '').toLowerCase().includes(location);
 }
 
 async function scrape(
@@ -59,7 +53,7 @@ async function scrape(
       if (fetched.has(item.id)) continue;
       fetched.add(item.id);
       if (gate.skip(String(item.id), item.organisation?.name || null)) continue;
-      if (query.remoteOnly && !isUnstopRemote(item)) continue;
+      if (query.remoteOnly && !isRemote(item)) continue;
       if (!matchesLocation(item, location)) continue;
       // The classifiers run last, on rows that are actually being kept.
       const facts = toJobFacts(item);

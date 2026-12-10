@@ -82,6 +82,26 @@ async function buildOne(
   return { variant: name, pdf, pages: result.pages, extraction };
 }
 
+interface VariantFailure {
+  name: string;
+  error: unknown;
+}
+
+function combinedFailure(failures: readonly VariantFailure[]): CliError {
+  const codes = new Set(
+    failures.map(({ error }) => (error instanceof CliError ? error.code : 'ERROR')),
+  );
+  const [code = 'ERROR'] = codes;
+  const lines = failures.map(({ name, error }) => {
+    const message = error instanceof Error ? error.message : String(error);
+    return `  ${name}: ${message}`;
+  });
+  return new CliError(
+    codes.size === 1 ? code : 'ERROR',
+    `${failures.length} variants failed to build:\n${lines.join('\n')}`,
+  );
+}
+
 async function initProject(ctx: Ctx, dir: string, buildDir: string): Promise<void> {
   await ensureDir(dir);
   const files = [
@@ -175,13 +195,18 @@ export async function resumeCommand(base: CliBase, argv: string[]): Promise<void
       const outcomes = await mapConcurrent(names, BUILD_CONCURRENCY, (name) =>
         buildOne(ctx, project, name, outDir).then(
           (result) => ({ ok: true as const, result }),
-          (error: unknown) => ({ ok: false as const, error }),
+          (error: unknown) => ({ ok: false as const, failure: { name, error } }),
         ),
       );
       const built: BuildResult[] = [];
+      const failures: VariantFailure[] = [];
       for (const outcome of outcomes) {
-        if (!outcome.ok) throw outcome.error;
-        built.push(outcome.result);
+        if (outcome.ok) built.push(outcome.result);
+        else failures.push(outcome.failure);
+      }
+      const [firstFailure, ...otherFailures] = failures;
+      if (firstFailure) {
+        throw otherFailures.length ? combinedFailure(failures) : firstFailure.error;
       }
 
       ctx.emit(

@@ -141,15 +141,28 @@ describe('ycombinator source', () => {
   test('fetches descriptions concurrently after the first succeeds, in posting order', async () => {
     const ids = Array.from({ length: 12 }, (_, i) => i + 1);
     fetchRolePage.mockResolvedValue(ids.map((id) => posting(id)));
-    fetchDescription.mockImplementation(
-      (listing: YcPosting) =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve(`About ${listing.id}.`), 100 - listing.id),
-        ),
-    );
+    const overlapped = Promise.withResolvers<true>();
+    const delay = (ms: number) => new Promise<false>((resolve) => setTimeout(resolve, ms, false));
+    let inFlight = 0;
+    let peak = 0;
+    fetchDescription.mockImplementation(async (listing: YcPosting) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      if (inFlight >= 2) overlapped.resolve(true);
+      try {
+        if (listing.id > 1 && !(await Promise.race([overlapped.promise, delay(1000)]))) {
+          throw new Error('no two requests overlapped');
+        }
+        await delay(100 - listing.id);
+        return `About ${listing.id}.`;
+      } finally {
+        inFlight--;
+      }
+    });
 
     const { jobs } = await run();
 
+    expect(peak).toBeGreaterThanOrEqual(2);
     expect(jobs.map((job) => job.jobId)).toEqual(ids.map(String));
     expect(jobs.map((job) => job.descriptionText)).toEqual(ids.map((id) => `About ${id}.`));
   });

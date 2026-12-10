@@ -77,21 +77,26 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
 
   await assertSignedIn(page);
 
-  return page.locator(JOB_CARD_SELECTOR).evaluateAll(
-    (cards: readonly CardElement[], prefix: string) =>
-      cards.map((card) => {
-        const key = card.getAttribute('componentkey');
-        const companyParagraph = card.querySelectorAll('p')[1];
-        const company = companyParagraph
-          ? (companyParagraph.innerText ?? companyParagraph.textContent ?? '').trim()
-          : '';
-        return {
-          id: key?.startsWith(prefix) ? key.slice(prefix.length) || null : null,
-          company: company || null,
-        };
-      }),
-    CARD_KEY_PREFIX,
-  );
+  try {
+    return await page.locator(JOB_CARD_SELECTOR).evaluateAll(
+      (cards: readonly CardElement[], prefix: string) =>
+        cards.map((card) => {
+          const key = card.getAttribute('componentkey');
+          const companyParagraph = card.querySelectorAll('p')[1];
+          const company = companyParagraph
+            ? (companyParagraph.innerText ?? companyParagraph.textContent ?? '').trim()
+            : '';
+          return {
+            id: key?.startsWith(prefix) ? key.slice(prefix.length) || null : null,
+            company: company || null,
+          };
+        }),
+      CARD_KEY_PREFIX,
+    );
+  } catch (error) {
+    await assertSignedIn(page);
+    throw error;
+  }
 }
 
 interface CardElement {

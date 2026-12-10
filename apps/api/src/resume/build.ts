@@ -143,15 +143,15 @@ function tail(text: string, lines = 25): string {
 export async function firstOverflowIndex(
   count: number,
   overflows: (index: number) => Promise<boolean>,
-): Promise<number | null> {
+): Promise<number> {
   let low = 1;
-  let high = count + 1;
+  let high = count;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
     if (await overflows(middle)) high = middle;
     else low = middle + 1;
   }
-  return low <= count ? low : null;
+  return low;
 }
 
 export async function findOverflowSection(
@@ -164,7 +164,7 @@ export async function findOverflowSection(
     const { pages } = await compile(renderVariant(project, partial), outDir, `overflow-${count}`);
     return pages > 1;
   });
-  return index === null ? null : variant.sections[index - 1]!.title;
+  return variant.sections[index - 1]?.title ?? null;
 }
 
 export interface ExtractionCheck {

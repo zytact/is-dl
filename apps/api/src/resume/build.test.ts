@@ -20,23 +20,23 @@ describe('page count gate', () => {
 describe('overflow search', () => {
   test.each([
     [1, 1],
-    [1, null],
+    [2, 1],
+    [2, 2],
     [7, 1],
     [7, 4],
     [7, 7],
-    [7, null],
     [16, 1],
     [16, 9],
     [16, 16],
-    [16, null],
-  ])('finds the first overflowing of %i sections (%s)', async (count, first) => {
+  ])('finds the first overflowing of %i sections (%i)', async (count, first) => {
     const probed: number[] = [];
     const found = await firstOverflowIndex(count, (index) => {
       probed.push(index);
-      return Promise.resolve(first !== null && index >= first);
+      return Promise.resolve(index >= first);
     });
 
     expect(found).toBe(first);
-    expect(probed.length).toBeLessThanOrEqual(Math.ceil(Math.log2(count + 1)));
+    expect(probed).not.toContain(count);
+    expect(probed.length).toBeLessThanOrEqual(Math.ceil(Math.log2(count)));
   });
 });
