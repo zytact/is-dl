@@ -1,21 +1,14 @@
-import {
-  checkAbort,
-  type SourceContext,
-  type SourceRunner,
-  sourceGate,
-  waitOrAbort,
-} from '../sources.ts';
+import { checkAbort, type SourceContext, type SourceRunner, sourceGate } from '../sources.ts';
 import type { JobListing, SearchQuery, UnstopOptions } from '../types.ts';
-import { fetchPage } from './api.ts';
-import { classify, toJobFacts, type UnstopFacts } from './map.ts';
+import { fetchPage, type UnstopItem } from './api.ts';
+import { classify, isRemote, toJobFacts, type UnstopFacts, locationText } from './map.ts';
 
 /**
  * `searchTerm` on the endpoint matches titles only and returns nothing for most
  * tech terms, so keywords are matched here instead, against the title, skills
  * and the full description Unstop already ships with every row.
  */
-function matchesKeywords(job: UnstopFacts, keywords: string): boolean {
-  const tokens = keywords.toLowerCase().split(/\s+/).filter(Boolean);
+function matchesKeywords(job: UnstopFacts, tokens: readonly string[]): boolean {
   if (!tokens.length) return true;
   const haystack = [job.title, job.requirementsText, job.descriptionText]
     .filter(Boolean)
@@ -24,14 +17,9 @@ function matchesKeywords(job: UnstopFacts, keywords: string): boolean {
   return tokens.every((token) => haystack.includes(token));
 }
 
-function matchesLocation(job: UnstopFacts, location: string): boolean {
-  if (!location.trim()) return true;
-  return (job.locationText ?? '').toLowerCase().includes(location.trim().toLowerCase());
-}
-
-function matches(job: UnstopFacts, query: SearchQuery): boolean {
-  if (query.remoteOnly && !/\bremote\b/i.test(job.jobType ?? '')) return false;
-  return matchesKeywords(job, query.keywords) && matchesLocation(job, query.location);
+function matchesLocation(item: UnstopItem, location: string): boolean {
+  if (!location) return true;
+  return (locationText(item) ?? '').toLowerCase().includes(location);
 }
 
 async function scrape(
@@ -48,6 +36,8 @@ async function scrape(
   let lastPage = 1;
   let total = 0;
   const gate = sourceGate(query, 'unstop');
+  const keywordTokens = query.keywords.toLowerCase().split(/\s+/).filter(Boolean);
+  const location = query.location.trim().toLowerCase();
 
   // The filters run here, not on the endpoint, so paging has to continue until
   // enough rows have passed them. Counting fetched rows stops on page one and
@@ -63,9 +53,11 @@ async function scrape(
       if (fetched.has(item.id)) continue;
       fetched.add(item.id);
       if (gate.skip(String(item.id), item.organisation?.name || null)) continue;
+      if (query.remoteOnly && !isRemote(item)) continue;
+      if (!matchesLocation(item, location)) continue;
       // The classifiers run last, on rows that are actually being kept.
       const facts = toJobFacts(item);
-      if (!matches(facts, query)) continue;
+      if (!matchesKeywords(facts, keywordTokens)) continue;
       kept.push(classify(item, facts));
     }
 
@@ -74,8 +66,6 @@ async function scrape(
     );
     if (kept.length >= query.limit || page >= lastPage) break;
     page++;
-    // Rate limiting: the endpoint is public and unauthenticated, so be polite.
-    await waitOrAbort(signal, 1000 + Math.random() * 2000);
   }
 
   // Offset pagination on this endpoint repeats and skips rows across the full

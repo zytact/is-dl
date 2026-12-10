@@ -174,6 +174,49 @@ async function startChromium(
 export async function openBrowser(
   target: LinkedInBrowser,
   onLog: (msg: string) => void,
+  options?: { blockAssets?: boolean },
+): Promise<BrowserSession> {
+  const session = await openSession(target, onLog);
+  if (!options?.blockAssets) return session;
+  try {
+    await blockHeavyAssets(session.page);
+  } catch (error) {
+    await session.close();
+    throw error;
+  }
+  return session;
+}
+
+const HEAVY_ASSET_EXTENSIONS = [
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'svg',
+  'ico',
+  'woff',
+  'woff2',
+  'ttf',
+  'otf',
+  'mp4',
+  'webm',
+];
+
+const HEAVY_ASSET_URL_PATTERNS = HEAVY_ASSET_EXTENSIONS.flatMap((extension) => [
+  `*.${extension}`,
+  `*.${extension}?*`,
+]);
+
+async function blockHeavyAssets(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setBlockedURLs', { urls: HEAVY_ASSET_URL_PATTERNS });
+}
+
+async function openSession(
+  target: LinkedInBrowser,
+  onLog: (msg: string) => void,
 ): Promise<BrowserSession> {
   if (target.kind === 'cdp') {
     onLog(`Attaching to the browser at ${target.endpoint}...`);

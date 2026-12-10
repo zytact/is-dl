@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { mapConcurrent } from '../concurrent.ts';
 import { buildCtx, type CliBase, type Ctx } from '../cli-context.ts';
 import { resolveResumeDir } from '../config.ts';
 import { CliError } from '../errors.ts';
@@ -27,6 +29,8 @@ const RESUME_OPTIONS = {
   dir: { type: 'string' },
   out: { type: 'string', short: 'o' },
 } as const;
+
+const BUILD_CONCURRENCY = Math.min(4, availableParallelism());
 
 interface BuildResult {
   variant: string;
@@ -76,6 +80,26 @@ async function buildOne(
   const pdf = join(variantDir, 'resume.pdf');
   await rename(result.pdf, pdf);
   return { variant: name, pdf, pages: result.pages, extraction };
+}
+
+interface VariantFailure {
+  name: string;
+  error: unknown;
+}
+
+function combinedFailure(failures: readonly VariantFailure[]): CliError {
+  const codes = new Set(
+    failures.map(({ error }) => (error instanceof CliError ? error.code : 'ERROR')),
+  );
+  const [code = 'ERROR'] = codes;
+  const lines = failures.map(({ name, error }) => {
+    const message = error instanceof Error ? error.message : String(error);
+    return `  ${name}: ${message}`;
+  });
+  return new CliError(
+    codes.size === 1 ? code : 'ERROR',
+    `${failures.length} variants failed to build:\n${lines.join('\n')}`,
+  );
 }
 
 async function initProject(ctx: Ctx, dir: string, buildDir: string): Promise<void> {
@@ -168,8 +192,22 @@ export async function resumeCommand(base: CliBase, argv: string[]): Promise<void
         throw new CliError('USAGE', 'Pass --variant <name> or --all.');
       }
 
+      const outcomes = await mapConcurrent(names, BUILD_CONCURRENCY, (name) =>
+        buildOne(ctx, project, name, outDir).then(
+          (result) => ({ ok: true as const, result }),
+          (error: unknown) => ({ ok: false as const, failure: { name, error } }),
+        ),
+      );
       const built: BuildResult[] = [];
-      for (const name of names) built.push(await buildOne(ctx, project, name, outDir));
+      const failures: VariantFailure[] = [];
+      for (const outcome of outcomes) {
+        if (outcome.ok) built.push(outcome.result);
+        else failures.push(outcome.failure);
+      }
+      const [firstFailure, ...otherFailures] = failures;
+      if (firstFailure) {
+        throw otherFailures.length ? combinedFailure(failures) : firstFailure.error;
+      }
 
       ctx.emit(
         built.map((result) => `${result.variant}: ${result.pages} page - ${result.pdf}`).join('\n'),

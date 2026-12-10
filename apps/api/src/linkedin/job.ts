@@ -167,9 +167,13 @@ function readText(locator: Locator, ctx: ScrapeContext): Promise<string | null> 
 }
 
 function readHref(link: Locator, ctx: ScrapeContext): Promise<string | null> {
-  return readOrNull(link, ctx, async (match) =>
-    (await match.count()) === 0 ? null : match.getAttribute('href', { timeout: READ_TIMEOUT_MS }),
+  return readOrNull(link, ctx, (match) =>
+    match.evaluateAll((links: readonly HrefElement[]) => links[0]?.getAttribute('href') ?? null),
   );
+}
+
+interface HrefElement {
+  getAttribute(name: string): string | null;
 }
 
 async function readOrNull(

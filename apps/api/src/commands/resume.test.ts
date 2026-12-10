@@ -88,3 +88,53 @@ describe('resume build properties', () => {
     );
   });
 });
+
+describe('resume build --all', () => {
+  const variant = (name: string) =>
+    `  ${name}:\n    headline: Engineer\n    sections: [education, experience, skills]\n`;
+
+  test.each([
+    ['ERROR', 'two pages', 'two pages'],
+    ['DEPENDENCY', 'no pdftotext', 'no pdftotext'],
+    ['ERROR', 'two pages', 'no pdftotext'],
+  ] as const)(
+    'reports every failed variant with code %s',
+    async (code, alphaOutcome, gammaOutcome) => {
+      const ctx = await base();
+      await quietly(() => resumeCommand(ctx, ['init']));
+      await writeFile(
+        join(ctx.paths.resumeDir, 'variants.yaml'),
+        `variants:\n${['alpha', 'beta', 'gamma'].map(variant).join('')}`,
+      );
+      const outcomes: Record<string, string> = {
+        alpha: alphaOutcome,
+        beta: 'fits',
+        gamma: gammaOutcome,
+      };
+      build.compile.mockImplementation(async (_tex: string, outDir: string, name: string) => {
+        await ensureDir(outDir);
+        const pdf = join(outDir, `${name}.pdf`);
+        await writeFile(pdf, name);
+        return { pdf, log: '', pages: outcomes[name] === 'two pages' ? 2 : 1 };
+      });
+      build.findOverflowSection.mockResolvedValue('skills');
+      build.checkExtraction.mockImplementation(async (pdf: string) =>
+        outcomes[await readFile(pdf, 'utf-8')] === 'no pdftotext'
+          ? null
+          : { ok: true, missing: [] },
+      );
+
+      const error = await quietly(() => resumeCommand(ctx, ['build', '--all'])).catch(
+        (thrown: unknown) => thrown,
+      );
+
+      expect(error).toBeInstanceOf(CliError);
+      expect(error).toMatchObject({
+        code,
+        message: expect.stringMatching(
+          /^2 variants failed to build:\n {2}alpha: .+\n {2}gamma: .+$/,
+        ),
+      });
+    },
+  );
+});

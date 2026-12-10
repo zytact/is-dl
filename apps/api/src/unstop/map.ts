@@ -75,7 +75,7 @@ function jobTypeText(detail: UnstopJobDetail | null | undefined): string | null 
   return parts.length ? parts.join(' - ') : null;
 }
 
-function locationText(item: UnstopItem): string | null {
+export function locationText(item: UnstopItem): string | null {
   const cities = (item.locations ?? [])
     .map((entry) => [entry.city, entry.state, entry.country].filter(Boolean).join(', '))
     .filter(Boolean);
@@ -85,6 +85,10 @@ function locationText(item: UnstopItem): string | null {
   if (fallback.length) return fallback.join(' | ');
 
   return item.jobDetail?.type === 'wfh' ? 'Remote' : null;
+}
+
+export function isRemote(item: UnstopItem): boolean {
+  return /\bremote\b/i.test(jobTypeText(item.jobDetail ?? null) ?? '');
 }
 
 /** Currency arrives as a FontAwesome class name, not a code. */

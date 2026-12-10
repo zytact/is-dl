@@ -29,7 +29,7 @@ export async function assertSignedIn(page: Page): Promise<void> {
   }
 }
 
-const POLL_INTERVAL_MS = 100;
+const POLL_INTERVAL_MS = 25;
 
 /** What a card says about its job before it is opened. */
 export interface JobCardFacts {
@@ -77,29 +77,42 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
 
   await assertSignedIn(page);
 
-  const cards = page.locator(JOB_CARD_SELECTOR);
-  return Promise.all(
-    Array.from({ length: await cards.count() }, async (_, i) => ({
-      id: await cardJobId(cards.nth(i)),
-      company: await cardCompany(cards.nth(i)),
-    })),
-  );
+  try {
+    return await page.locator(JOB_CARD_SELECTOR).evaluateAll(
+      (cards: readonly CardElement[], prefix: string) =>
+        cards.map((card) => {
+          const key = card.getAttribute('componentkey');
+          const companyParagraph = card.querySelectorAll('p')[1];
+          const company = companyParagraph
+            ? (companyParagraph.innerText ?? companyParagraph.textContent ?? '').trim()
+            : '';
+          return {
+            id: key?.startsWith(prefix) ? key.slice(prefix.length) || null : null,
+            company: company || null,
+          };
+        }),
+      CARD_KEY_PREFIX,
+    );
+  } catch (error) {
+    await assertSignedIn(page);
+    throw error;
+  }
+}
+
+interface CardElement {
+  getAttribute(name: string): string | null;
+  querySelectorAll(selectors: string): ArrayLike<CardText>;
+}
+
+interface CardText {
+  innerText?: string;
+  textContent: string | null;
 }
 
 async function cardJobId(card: Locator): Promise<string | null> {
   try {
     const key = await card.getAttribute('componentkey', { timeout: READ_TIMEOUT_MS });
     return key?.startsWith(CARD_KEY_PREFIX) ? key.slice(CARD_KEY_PREFIX.length) || null : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A card has no hook for the company, only its place: the paragraph after the title. */
-async function cardCompany(card: Locator): Promise<string | null> {
-  try {
-    const [company] = await card.locator('p').nth(1).allInnerTexts();
-    return company?.trim() || null;
   } catch {
     return null;
   }
@@ -145,16 +158,21 @@ async function waitForJobDetails(
   before: string | null,
   ctx: ScrapeContext,
 ): Promise<void> {
-  const settled = await pollUntil(
-    () => {
-      const shown = linkedinJobId(page.url());
-      return Promise.resolve(
-        expected === null ? shown !== null && shown !== before : shown === expected,
-      );
-    },
-    page,
-    ctx.timeout,
-  );
+  const settled = await page
+    .waitForURL(
+      (url) => {
+        const shown = linkedinJobId(url.toString());
+        return expected === null ? shown !== null && shown !== before : shown === expected;
+      },
+      { timeout: ctx.timeout, waitUntil: 'commit' },
+    )
+    .then(
+      () => true,
+      (error: unknown) => {
+        if (!isTimeoutError(error)) throw error;
+        return false;
+      },
+    );
 
   const shown = linkedinJobId(page.url());
   if (!settled || !shown) {

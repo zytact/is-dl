@@ -57,7 +57,7 @@ async function scrape(
     for (let page = 1, pageCount = 1; page <= Math.min(pageCount, MAX_PAGES); page++) {
       if (kept.length >= query.limit) break;
       checkAbort(signal);
-      if (requests++) await waitOrAbort(signal, 1000 + Math.random() * 1000);
+      if (requests++) await waitOrAbort(signal, 150 + Math.random() * 150);
       const result = await fetchSearchPage(role, place, page, signal);
       pageCount = result.pageCount;
       onLog(`${role} page ${page} of ${pageCount}: ${result.listings.length} listings.`);

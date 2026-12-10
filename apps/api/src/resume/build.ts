@@ -34,11 +34,16 @@ export async function loadProject(dir: string): Promise<ResumeProject> {
     throw new CliError('CONFIG', `Missing ${missing.join(', ')} in ${dir}. Run: is-dl resume init`);
   }
   const read = (name: string) => readFile(join(dir, name), 'utf-8');
+  const [resume, variants, preamble] = await Promise.all([
+    read(RESUME_FILES.resume),
+    read(RESUME_FILES.variants),
+    read(RESUME_FILES.preamble),
+  ]);
   return {
     dir,
-    resume: parseResume(await read(RESUME_FILES.resume), RESUME_FILES.resume),
-    variants: parseVariants(await read(RESUME_FILES.variants), RESUME_FILES.variants),
-    preamble: await read(RESUME_FILES.preamble),
+    resume: parseResume(resume, RESUME_FILES.resume),
+    variants: parseVariants(variants, RESUME_FILES.variants),
+    preamble,
   };
 }
 
@@ -135,22 +140,31 @@ function tail(text: string, lines = 25): string {
   return text.split('\n').slice(-lines).join('\n');
 }
 
-/**
- * Binary search would be cleverer, but a linear walk names the exact section
- * that first spills onto page two, which is what the message needs to say.
- */
+export async function firstOverflowIndex(
+  count: number,
+  overflows: (index: number) => Promise<boolean>,
+): Promise<number> {
+  let low = 1;
+  let high = count;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (await overflows(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 export async function findOverflowSection(
   project: ResumeProject,
   variant: ResolvedVariant,
   outDir: string,
 ): Promise<string | null> {
-  for (let i = 1; i <= variant.sections.length; i++) {
-    const partial: ResolvedVariant = { ...variant, sections: variant.sections.slice(0, i) };
-    const tex = renderVariant(project, partial);
-    const { pages } = await compile(tex, outDir, `overflow-${i}`);
-    if (pages > 1) return variant.sections[i - 1]!.title;
-  }
-  return null;
+  const index = await firstOverflowIndex(variant.sections.length, async (count) => {
+    const partial: ResolvedVariant = { ...variant, sections: variant.sections.slice(0, count) };
+    const { pages } = await compile(renderVariant(project, partial), outDir, `overflow-${count}`);
+    return pages > 1;
+  });
+  return variant.sections[index - 1]?.title ?? null;
 }
 
 export interface ExtractionCheck {
