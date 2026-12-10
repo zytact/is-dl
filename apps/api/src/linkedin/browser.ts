@@ -3,7 +3,6 @@ import { chmod, mkdir, readFile, rename } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { Browser, BrowserContext, Cookie, Page } from 'playwright';
-import { chromium } from 'playwright';
 import { CliError } from '../errors.ts';
 import type { LinkedInBrowser } from '../types.ts';
 
@@ -17,7 +16,17 @@ export interface BrowserSession {
   close(): Promise<void>;
 }
 
-export function chromiumExecutable(): string | null {
+type Playwright = typeof import('playwright');
+
+let playwright: Promise<Playwright> | undefined;
+
+function loadPlaywright(): Promise<Playwright> {
+  playwright ??= import('playwright');
+  return playwright;
+}
+
+export async function chromiumExecutable(): Promise<string | null> {
+  const { chromium } = await loadPlaywright();
   try {
     const path = chromium.executablePath();
     return existsSync(path) ? path : null;
@@ -26,8 +35,8 @@ export function chromiumExecutable(): string | null {
   }
 }
 
-function requireChromium(): void {
-  if (!chromiumExecutable()) {
+async function requireChromium(): Promise<void> {
+  if (!(await chromiumExecutable())) {
     throw new CliError(
       'DEPENDENCY',
       'Playwright Chromium is not installed. Run: npx playwright install chromium',
@@ -107,6 +116,7 @@ function cdpUrl(endpoint: string): string {
 }
 
 async function connect(endpoint: string): Promise<{ browser: Browser; context: BrowserContext }> {
+  const { chromium } = await loadPlaywright();
   const browser = await chromium.connectOverCDP(cdpUrl(endpoint)).catch((error: unknown) => {
     const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
     throw new CliError(
@@ -141,7 +151,8 @@ async function startChromium(
   headless: boolean,
   storageState?: string,
 ): Promise<{ browser: Browser; context: BrowserContext }> {
-  requireChromium();
+  await requireChromium();
+  const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({
     channel: 'chromium',
     headless,

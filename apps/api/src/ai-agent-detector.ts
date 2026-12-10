@@ -32,10 +32,14 @@ interface Rule {
 }
 
 const DEV_CONTEXT =
-  /\b(code|coding|coder|software|developer|development|engineering|engineer|programming|repo|repository|pull request|pr\b|ide|editor|terminal|cli|debug|test|tests|typescript|javascript|python|go|java|react|frontend|backend|full[-\s]?stack)\b/i;
+  /\b(code|coding|coder|software|developer|development|engineering|engineer|programming|repo|repository|pull request|pr\b|ide|editor|terminal|cli|debug|test|tests|typescript|javascript|python|go|java|react|frontend|backend|full[-\s]?stack)\b/gi;
 
 const CODING_TOOL_CONTEXT =
-  /\b(?:(?<!mouse\s)cursor|cline|cody|copilot|aider|windsurf|tabnine|claude[\s-]+code|codex|opencode|roo[\s-]+code|ide|vs\s?code|jetbrains|coding\s+assistants?)\b/i;
+  /\b(?:(?<!mouse\s)cursor|cline|cody|copilot|aider|windsurf|tabnine|claude[\s-]+code|codex|opencode|roo[\s-]+code|ide|vs\s?code|jetbrains|coding\s+assistants?)\b/gi;
+
+const MOUSE_CURSOR = /\bmouse\s+cursor\b/gi;
+
+const CLAUDE_CODE = /\bclaude[\s-]+code\b/gi;
 
 const REQUIRED_CONTEXT =
   /\b(required|requirement|requirements|must|need(?:ed)?|minimum|qualification|qualifications|proficiency|experience with|hands[-\s]?on)\b/i;
@@ -79,7 +83,7 @@ const TOOL_RULES: Rule[] = [
     confidence: 'high',
     tools: ['Cursor'],
     categories: ['tool'],
-    guard: (text, match) => !nearMatch(text, match.index ?? 0, /\bmouse\s+cursor\b/i),
+    guard: (text, match) => !nearMatch(text, match.index ?? 0, MOUSE_CURSOR),
   },
   {
     regex: /\bopencode\b/gi,
@@ -147,7 +151,7 @@ const TOOL_RULES: Rule[] = [
     confidence: 'low',
     tools: ['Claude'],
     categories: ['generic_ai_tooling'],
-    guard: (text, match) => !nearMatch(text, match.index ?? 0, /\bclaude[\s-]+code\b/i),
+    guard: (text, match) => !nearMatch(text, match.index ?? 0, CLAUDE_CODE),
   },
   {
     regex: /\bchatgpt\b/gi,
@@ -204,6 +208,20 @@ const PHRASE_RULES: Rule[] = [
     requiresDevContext: true,
   },
 ];
+
+const ALL_RULES: readonly Rule[] = [...TOOL_RULES, ...PHRASE_RULES];
+
+const CASE_INSENSITIVE_RULES = ALL_RULES.filter((rule) => rule.regex.ignoreCase);
+const CASE_SENSITIVE_RULES = ALL_RULES.filter((rule) => !rule.regex.ignoreCase);
+
+const ANY_CASE_INSENSITIVE_RULE = new RegExp(
+  CASE_INSENSITIVE_RULES.map((rule) => `(?:${rule.regex.source})`).join('|'),
+  'i',
+);
+
+const ANY_CASE_SENSITIVE_RULE = new RegExp(
+  CASE_SENSITIVE_RULES.map((rule) => `(?:${rule.regex.source})`).join('|'),
+);
 
 export function emptyAiAgentSignals(): AiAgentSignals {
   return {
@@ -263,7 +281,17 @@ export function summarizeAiAgentSignals(jobs: JobListing[]): AiAgentSummary {
 }
 
 function findHits(source: SourceText): MatchHit[] {
-  const rules = [...TOOL_RULES, ...PHRASE_RULES];
+  const hasCaseInsensitive = ANY_CASE_INSENSITIVE_RULE.test(source.text);
+  const hasCaseSensitive =
+    CASE_SENSITIVE_RULES.length > 0 && ANY_CASE_SENSITIVE_RULE.test(source.text);
+  if (!hasCaseInsensitive && !hasCaseSensitive) return [];
+
+  const rules =
+    hasCaseInsensitive && hasCaseSensitive
+      ? ALL_RULES
+      : hasCaseInsensitive
+        ? CASE_INSENSITIVE_RULES
+        : CASE_SENSITIVE_RULES;
   const hits: MatchHit[] = [];
 
   for (const rule of rules) {
@@ -299,27 +327,42 @@ function confidenceForSource(
   return confidence;
 }
 
+function textBySource(sources: SourceText[]): Map<AiAgentSignalSource, string> {
+  return new Map(sources.map(({ source, text }) => [source, text]));
+}
+
+function wordingStrength(text: string): AiAgentRequirementStrength {
+  if (REQUIRED_CONTEXT.test(text)) return 'required';
+  if (PREFERRED_CONTEXT.test(text)) return 'preferred';
+  return 'mentioned';
+}
+
+function stronger(
+  a: AiAgentRequirementStrength,
+  b: AiAgentRequirementStrength,
+): AiAgentRequirementStrength {
+  return STRENGTH_RANK[b] > STRENGTH_RANK[a] ? b : a;
+}
+
 function detectRequirementStrength(
   sources: SourceText[],
   hits: MatchHit[],
 ): AiAgentRequirementStrength {
+  const texts = textBySource(sources);
+  const wholeSourceStrength = new Map<AiAgentSignalSource, AiAgentRequirementStrength>();
   let strength: AiAgentRequirementStrength = 'mentioned';
 
   for (const hit of hits) {
-    const source = sources.find((item) => item.source === hit.source);
-    if (!source) continue;
+    const text = texts.get(hit.source);
+    if (text === undefined) continue;
 
-    const context = sliceAround(source.text, hit.index, 180);
-    const candidate =
-      REQUIRED_CONTEXT.test(context) || REQUIRED_CONTEXT.test(source.text)
-        ? 'required'
-        : PREFERRED_CONTEXT.test(context) || PREFERRED_CONTEXT.test(source.text)
-          ? 'preferred'
-          : 'mentioned';
+    const whole = wholeSourceStrength.get(hit.source) ?? wordingStrength(text);
+    wholeSourceStrength.set(hit.source, whole);
+    if (whole === 'required') return 'required';
 
-    if (STRENGTH_RANK[candidate] > STRENGTH_RANK[strength]) {
-      strength = candidate;
-    }
+    const candidate = stronger(whole, wordingStrength(sliceAround(text, hit.index, 180)));
+    if (candidate === 'required') return 'required';
+    strength = stronger(strength, candidate);
   }
 
   return strength;
@@ -354,13 +397,14 @@ function selectSnippets(sources: SourceText[], hits: MatchHit[]) {
   const sortedHits = [...hits].sort(
     (a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source] || a.index - b.index,
   );
+  const texts = textBySource(sources);
   const snippets: AiAgentSignals['snippets'] = [];
 
   for (const hit of sortedHits) {
-    const source = sources.find((item) => item.source === hit.source);
-    if (!source) continue;
+    const sourceText = texts.get(hit.source);
+    if (sourceText === undefined) continue;
 
-    const text = normalizeSnippet(sliceAround(source.text, hit.index, 160));
+    const text = normalizeSnippet(sliceAround(sourceText, hit.index, 160));
     if (snippets.some((snippet) => snippet.source === hit.source && snippet.text === text)) {
       continue;
     }
@@ -373,12 +417,22 @@ function selectSnippets(sources: SourceText[], hits: MatchHit[]) {
 
 const NEAR_CHARS = 70;
 
-function nearMatch(text: string, index: number, pattern: RegExp): boolean {
-  const start = index - NEAR_CHARS;
+function nearMatch(text: string, index: number, globalPattern: RegExp): boolean {
+  const start = Math.max(0, index - NEAR_CHARS);
   const end = index + NEAR_CHARS;
-  return text
-    .matchAll(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`))
-    .some((match) => match.index >= start && match.index + match[0].length <= end);
+  globalPattern.lastIndex = start;
+  try {
+    for (
+      let match = globalPattern.exec(text);
+      match !== null && match.index <= end;
+      match = globalPattern.exec(text)
+    ) {
+      if (match.index + match[0].length <= end) return true;
+    }
+    return false;
+  } finally {
+    globalPattern.lastIndex = 0;
+  }
 }
 
 function sliceAround(text: string, index: number, size: number): string {

@@ -10,7 +10,6 @@ import {
   searchLayer,
 } from '../config.ts';
 import { CliError } from '../errors.ts';
-import { migrateLegacySession } from '../linkedin/browser.ts';
 import { newRunId, saveRun, writeRunTo } from '../runs.ts';
 import { search } from '../search.ts';
 import { GLOBAL_OPTIONS, usage } from './shared.ts';
@@ -86,6 +85,7 @@ export async function searchCommand(base: CliBase, argv: string[]): Promise<void
   }
 
   if (settings.sources.includes('linkedin') && !settings.cdp) {
+    const { migrateLegacySession } = await import('../linkedin/browser.ts');
     await migrateLegacySession(ctx.paths.sessionFile, ctx.cwd, ctx.log);
   }
 

@@ -3,7 +3,6 @@ import { createReadStream } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import archiver from 'archiver';
 import type { AppPaths } from './paths.ts';
 import {
   listRuns,
@@ -21,19 +20,24 @@ import type { RunListEntry } from './types.ts';
 
 /** One open `/api/logs` stream. `end` is what lets shutdown release the socket. */
 interface SseClient {
-  send: (data: string) => void;
+  send: (frame: Uint8Array) => void;
   end: () => void;
 }
 
 let currentLogs: string[] = [];
 let activeScrape: AbortController | null = null;
 const sseClients = new Set<SseClient>();
+const sseEncoder = new TextEncoder();
+
+function sseFrame(payload: unknown): Uint8Array {
+  return sseEncoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+}
 
 function broadcast(payload: unknown): void {
-  const sseMsg = `data: ${JSON.stringify(payload)}\n\n`;
+  const frame = sseFrame(payload);
   for (const client of sseClients) {
     try {
-      client.send(sseMsg);
+      client.send(frame);
     } catch {
       // ignore broken pipes
     }
@@ -65,8 +69,8 @@ async function handleRequest(req: Request, options: ServerOptions) {
       start(controller) {
         let closed = false;
         const client: SseClient = {
-          send: (data) => {
-            if (!closed) controller.enqueue(new TextEncoder().encode(data));
+          send: (frame) => {
+            if (!closed) controller.enqueue(frame);
           },
           end: () => {
             if (closed) return;
@@ -78,9 +82,9 @@ async function handleRequest(req: Request, options: ServerOptions) {
 
         sseClients.add(client);
 
-        client.send(`data: ${JSON.stringify(statusEvent())}\n\n`);
+        client.send(sseFrame(statusEvent()));
         for (const log of currentLogs) {
-          client.send(`data: ${JSON.stringify({ type: 'log', message: log })}\n\n`);
+          client.send(sseFrame({ type: 'log', message: log }));
         }
 
         req.signal.addEventListener('abort', () => client.end());
@@ -174,7 +178,8 @@ async function handleRequest(req: Request, options: ServerOptions) {
         return new Response('No results to export', { status: 404 });
       }
 
-      const archive = archiver('zip', { zlib: { level: 9 } });
+      const { default: archiver } = await import('archiver');
+      const archive = archiver('zip', { zlib: { level: 1 } });
       const passThrough = new PassThrough();
 
       archive.on('error', () => {

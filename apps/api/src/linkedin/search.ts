@@ -1,4 +1,4 @@
-import { errors, type Locator, type Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { CliError } from '../errors.ts';
 import { type ScrapeContext, debugShot } from './context.ts';
 import { DESCRIPTION_SELECTOR, jobDescription, linkedinJobId, READ_TIMEOUT_MS } from './job.ts';
@@ -69,7 +69,7 @@ export async function getJobCards(page: Page, ctx: ScrapeContext): Promise<JobCa
       waitUntil: 'commit',
     }),
   ]).catch(async (error: unknown) => {
-    if (!(error instanceof errors.TimeoutError)) throw error;
+    if (!isTimeoutError(error)) throw error;
     // A redirect to the login form shows no guest button, only its URL.
     await assertSignedIn(page);
     throw new CliError('ERROR', notShown('job list', JOB_CARD_SELECTOR, ctx.timeout));
@@ -103,6 +103,10 @@ async function cardCompany(card: Locator): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError';
 }
 
 /** A slow page is the usual cause and a retry often fixes it, so the hint leads with that. */
@@ -164,7 +168,7 @@ async function waitForJobDetails(
   await jobDescription(page, shown)
     .waitFor({ timeout: ctx.timeout })
     .catch((error: unknown) => {
-      if (!(error instanceof errors.TimeoutError)) throw error;
+      if (!isTimeoutError(error)) throw error;
       ctx.onLog(notShown('job description', DESCRIPTION_SELECTOR, ctx.timeout));
     });
 }
