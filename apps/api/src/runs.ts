@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { emptyAiAgentSignals, summarizeAiAgentSignals } from './ai-agent-detector.ts';
+import { CONCURRENT_FILE_READS, mapConcurrent } from './concurrent.ts';
 import { CliError } from './errors.ts';
 import { ensureDir } from './fs.ts';
 import { isRecord } from './parse.ts';
@@ -15,6 +16,10 @@ import {
   type PersistedRun,
   type ScraperOutput,
 } from './types.ts';
+
+const JOB_INDEX_VERSION = 1;
+
+type JobIndex = Map<string, readonly string[]>;
 
 export class RunNotFoundError extends CliError {
   constructor(runId: string) {
@@ -89,7 +94,8 @@ export async function saveRun(
   const filePath = await writeRunTo(paths.runsDir, runId, output);
   const runs = await listRuns(paths);
   const next = [summarize(runId, filePath, output), ...runs.filter((r) => r.runId !== runId)];
-  await writeJson(paths.runsIndex, { runs: next });
+  await writeFile(paths.runsIndex, JSON.stringify({ runs: next }), 'utf-8');
+  await updateJobIndex(paths, (index) => index.set(runId, jobIdsOf(output)));
   await backfillSeen(paths);
   await recordSeen(paths, runId, output.jobs, output.meta.scrapedAt);
   return filePath;
@@ -100,9 +106,13 @@ export async function saveRun(
 export async function rebuildSeen(paths: AppPaths): Promise<void> {
   const known = new Set<string>();
   const records = [];
+  const oldestFirst = (await listRuns(paths)).reverse();
+  const runs = await mapConcurrent(oldestFirst, CONCURRENT_FILE_READS, (summary) =>
+    tryReadRunFile(summary.path),
+  );
 
-  for (const summary of (await listRuns(paths)).reverse()) {
-    const run = await tryReadRunFile(summary.path);
+  for (const [i, summary] of oldestFirst.entries()) {
+    const run = runs[i];
     if (!run) continue;
     for (const record of newSeenRecords(run.jobs, known, summary.runId, summary.scrapedAt)) {
       known.add(record.key);
@@ -159,33 +169,70 @@ export async function listRuns(paths: AppPaths): Promise<RunSummary[]> {
     }
   }
 
-  const summaries: RunSummary[] = [];
-  let stale = false;
-  for (const file of files) {
+  const listed = await mapConcurrent(files, CONCURRENT_FILE_READS, async (file) => {
     const runId = runIdFromFilename(file);
     const cached = indexed.get(runId);
-    // An entry with no meta predates the cache carrying it. Reading the file is
-    // what the caller would otherwise do for every run, every time.
     if (cached?.meta && isCurrentMeta(cached.meta)) {
-      summaries.push({ ...cached, meta: cached.meta });
-      continue;
+      return { kind: 'cached' as const, summary: { ...cached, meta: cached.meta } };
     }
-    stale = true;
-    const output = await tryReadRunFile(join(paths.runsDir, file));
-    if (output) summaries.push(summarize(runId, join(paths.runsDir, file), output));
-  }
+    const filePath = join(paths.runsDir, file);
+    const output = await tryReadRunFile(filePath);
+    if (!output) return { kind: 'unreadable' as const };
+    return { kind: 'read' as const, summary: summarize(runId, filePath, output), output };
+  });
 
-  if (stale) await tryWriteIndex(paths, summaries);
+  const summaries = listed.flatMap((run) => (run.kind === 'unreadable' ? [] : [run.summary]));
+  const read = listed.flatMap((run) => (run.kind === 'read' ? [run] : []));
+  if (listed.some((run) => run.kind !== 'cached')) await tryWriteIndex(paths, summaries);
+  if (read.length > 0) {
+    await updateJobIndex(paths, (index) => {
+      for (const { summary, output } of read) index.set(summary.runId, jobIdsOf(output));
+    });
+  }
   return summaries;
 }
 
-/** The index is a cache, so failing to refresh it costs a rescan and nothing else. */
 async function tryWriteIndex(paths: AppPaths, runs: RunSummary[]): Promise<void> {
+  await writeFile(paths.runsIndex, JSON.stringify({ runs }), 'utf-8').catch(() => undefined);
+}
+
+function jobIndexFile(paths: AppPaths): string {
+  return join(paths.runsDir, 'jobs.index');
+}
+
+function jobIdsOf(output: Pick<ScraperOutput, 'jobs'>): string[] {
+  return [...new Set(output.jobs.flatMap((job) => (job.jobId === null ? [] : [job.jobId])))];
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+async function readJobIndex(paths: AppPaths): Promise<JobIndex> {
+  const index: JobIndex = new Map();
   try {
-    await writeJson(paths.runsIndex, { runs });
+    const parsed: unknown = JSON.parse(await readFile(jobIndexFile(paths), 'utf-8'));
+    if (!isRecord(parsed) || parsed.version !== JOB_INDEX_VERSION || !isRecord(parsed.runs)) {
+      return index;
+    }
+    for (const [runId, jobIds] of Object.entries(parsed.runs)) {
+      if (isStringArray(jobIds)) index.set(runId, jobIds);
+    }
   } catch {
-    // A read-only or unwritable data directory still lists runs correctly.
+    return index;
   }
+  return index;
+}
+
+async function tryWriteJobIndex(paths: AppPaths, index: JobIndex): Promise<void> {
+  const file = { version: JOB_INDEX_VERSION, runs: Object.fromEntries(index) };
+  await writeFile(jobIndexFile(paths), JSON.stringify(file), 'utf-8').catch(() => undefined);
+}
+
+async function updateJobIndex(paths: AppPaths, change: (index: JobIndex) => void): Promise<void> {
+  const index = await readJobIndex(paths);
+  change(index);
+  await tryWriteJobIndex(paths, index);
 }
 
 function normalizeRun(parsed: unknown): PersistedRun | null {
@@ -259,33 +306,38 @@ function mayHoldJob(raw: Buffer, jobId: string): boolean {
   );
 }
 
-async function readRunIfItMayHold(
+async function readUnindexedRun(
   paths: AppPaths,
   runId: string,
   jobId: string,
+  discovered: JobIndex,
 ): Promise<PersistedRun | null> {
   const raw = await readFile(runFile(paths, runId)).catch(() => {
     throw new RunNotFoundError(runId);
   });
-  if (!mayHoldJob(raw, jobId)) return null;
   const output = tryParseRun(raw.toString('utf-8'));
-  if (!output) throw new RunNotFoundError(runId);
-  return output;
+  if (!output) {
+    if (mayHoldJob(raw, jobId)) throw new RunNotFoundError(runId);
+    return null;
+  }
+  const jobIds = jobIdsOf(output);
+  discovered.set(runId, jobIds);
+  return jobIds.includes(jobId) ? output : null;
 }
-
-const CONCURRENT_RUN_READS = 32;
 
 export async function readRunsThatMayHold(
   paths: AppPaths,
   runIds: readonly string[],
   jobId: string,
 ): Promise<{ runId: string; output: PersistedRun }[]> {
-  const outputs: (PersistedRun | null)[] = runIds.map(() => null);
-  const pending = runIds.entries();
-  const worker = async () => {
-    for (const [i, runId] of pending) outputs[i] = await readRunIfItMayHold(paths, runId, jobId);
-  };
-  await Promise.all(Array.from({ length: CONCURRENT_RUN_READS }, worker));
+  const index = await readJobIndex(paths);
+  const discovered: JobIndex = new Map();
+  const outputs = await mapConcurrent(runIds, CONCURRENT_FILE_READS, async (runId) => {
+    const indexedJobIds = index.get(runId);
+    if (!indexedJobIds) return readUnindexedRun(paths, runId, jobId, discovered);
+    return indexedJobIds.includes(jobId) ? readRun(paths, runId) : null;
+  });
+  if (discovered.size > 0) await tryWriteJobIndex(paths, new Map([...index, ...discovered]));
   return runIds.flatMap((runId, i) => {
     const output = outputs[i];
     return output ? [{ runId, output }] : [];
@@ -297,6 +349,7 @@ export async function removeRun(paths: AppPaths, runId: string): Promise<string>
   if (!existsSync(filePath)) throw new RunNotFoundError(runId);
   await unlink(filePath);
   const runs = (await listRuns(paths)).filter((r) => r.runId !== runId);
-  await writeJson(paths.runsIndex, { runs });
+  await writeFile(paths.runsIndex, JSON.stringify({ runs }), 'utf-8');
+  await updateJobIndex(paths, (index) => index.delete(runId));
   return filePath;
 }
