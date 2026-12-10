@@ -41,6 +41,13 @@ export async function downloadFrom(url: string, filename: string): Promise<void>
   URL.revokeObjectURL(objectUrl);
 }
 
+export function retainCachedRuns(filenames: readonly string[]): void {
+  const present = new Set(filenames);
+  for (const filename of runCache.keys()) {
+    if (!present.has(filename)) runCache.delete(filename);
+  }
+}
+
 export async function deleteRun(filename: string): Promise<void> {
   const res = await fetch(`/api/results/${filename}`, { method: 'DELETE' });
   if (!res.ok) throw new Error((await res.text()) || 'Failed to delete');

@@ -1,7 +1,7 @@
 import { AlertTriangle, Database, Download, FileJson, Sparkles, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
-import { deleteRun, downloadFrom } from '../api';
+import { deleteRun, downloadFrom, retainCachedRuns } from '../api';
 import { type RunListEntry, SOURCE_LABELS, type SourceRun } from '../types';
 import { ResultsInspector } from './ResultsInspector';
 
@@ -46,6 +46,7 @@ export function ResultsDashboard() {
         hasAiAgentSignals: meta.aiAgentSummary.detectedCount > 0,
         skippedSources: (meta.sources ?? []).filter((run) => run.status === 'failed'),
       }));
+      retainCachedRuns(data.results.map((entry) => entry.filename));
       setResults(parsed);
     } catch (err) {
       console.error('Failed to fetch results', err);
@@ -114,7 +115,6 @@ export function ResultsDashboard() {
     <div className="flex-1 flex flex-col h-full min-h-0 bg-brand-panel brutal-border relative group overflow-hidden">
       {selectedFile ? (
         <ResultsInspector
-          key="inspector"
           filename={selectedFile}
           onBack={() => setSelectedFile(null)}
           onDeleted={() => {
@@ -124,7 +124,6 @@ export function ResultsDashboard() {
         />
       ) : (
         <motion.div
-          key="list"
           initial={{ opacity: 0, scale: 0.99 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}

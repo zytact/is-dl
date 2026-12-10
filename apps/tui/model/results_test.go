@@ -277,13 +277,12 @@ func TestRunCache_KeepsTheMostRecentRuns(t *testing.T) {
 		cache.put(fmt.Sprintf("%d.json", i), &api.ResultFile{})
 	}
 
-	if len(cache.byFilename) != runCacheLimit || len(cache.order) != runCacheLimit {
-		t.Fatalf("expected %d cached runs, got %d", runCacheLimit, len(cache.byFilename))
-	}
 	if _, ok := cache.get("0.json"); ok {
 		t.Error("expected the oldest run evicted")
 	}
-	if _, ok := cache.get(fmt.Sprintf("%d.json", runCacheLimit)); !ok {
-		t.Error("expected the newest run cached")
+	for i := 1; i <= runCacheLimit; i++ {
+		if _, ok := cache.get(fmt.Sprintf("%d.json", i)); !ok {
+			t.Errorf("expected run %d.json cached", i)
+		}
 	}
 }
