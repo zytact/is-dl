@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { CONCURRENT_FILE_READS, mapConcurrent } from './concurrent.ts';
 import { CliError } from './errors.ts';
 import { ensureDir, isSafeFileName } from './fs.ts';
 import type { AppPaths } from './paths.ts';
@@ -127,15 +128,49 @@ function readString(front: Record<string, unknown>, key: string): string | null 
   return typeof value === 'string' && value.trim() ? value : null;
 }
 
+const FRONT_MATTER_LINE = /^([A-Za-z][A-Za-z0-9_]*): (.*)$/;
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const YAML_KEYWORD = /^(?:true|false|null|yes|no|on|off|y|n)$/i;
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
+function isPlainWords(value: string): boolean {
+  return (
+    /^[A-Za-z]/.test(value) &&
+    !YAML_KEYWORD.test(value) &&
+    !UNPRINTABLE.test(value) &&
+    !value.includes('#') &&
+    !value.includes(': ') &&
+    !value.endsWith(':') &&
+    value === value.trimEnd()
+  );
+}
+
+function parsePlainFrontMatter(yaml: string): Record<string, string | null> | null {
+  const front: Record<string, string | null> = {};
+  for (const line of yaml.split(/\r?\n/)) {
+    if (line === '') continue;
+    const [, key, value] = FRONT_MATTER_LINE.exec(line) ?? [];
+    if (key === undefined || value === undefined || key in front) return null;
+    if (value === 'null') front[key] = null;
+    else if (ISO_TIMESTAMP.test(value) || isPlainWords(value)) front[key] = value;
+    else return null;
+  }
+  return front;
+}
+
+function parseFrontMatter(yaml: string): Record<string, unknown> {
+  const plain = parsePlainFrontMatter(yaml);
+  if (plain) return plain;
+  const parsed: unknown = parseYaml(yaml);
+  return isRecord(parsed) ? parsed : {};
+}
+
 export function parseNote(ref: JobRef, id: string, file: string, text: string): Note {
   const match = FRONT_MATTER.exec(text);
   const body = match ? text.slice(match[0].length) : text;
-  let front: Record<string, unknown> = {};
-  if (match) {
-    const yaml = match[0].replace(/^---\r?\n/, '').replace(/---\r?\n$/, '');
-    const parsed: unknown = parseYaml(yaml);
-    if (isRecord(parsed)) front = parsed;
-  }
+  const front = match
+    ? parseFrontMatter(match[0].replace(/^---\r?\n/, '').replace(/---\r?\n$/, ''))
+    : {};
   return {
     ...ref,
     noteId: id,
@@ -219,16 +254,29 @@ export async function updateNote(
   return { note, changed };
 }
 
-export async function readJobNotes(paths: AppPaths, ref: JobRef): Promise<Note[]> {
+interface NoteFile {
+  ref: JobRef;
+  id: string;
+  file: string;
+}
+
+async function noteFilesOf(paths: AppPaths, ref: JobRef): Promise<NoteFile[]> {
   const dir = jobNotesDir(paths, ref);
   if (!existsSync(dir)) return [];
-  const notes: Note[] = [];
-  for (const entry of await readdir(dir)) {
-    if (!entry.endsWith('.md')) continue;
-    const file = join(dir, entry);
-    notes.push(parseNote(ref, entry.slice(0, -3), file, await readFile(file, 'utf-8')));
-  }
+  return (await readdir(dir))
+    .filter((entry) => entry.endsWith('.md'))
+    .map((entry) => ({ ref, id: entry.slice(0, -3), file: join(dir, entry) }));
+}
+
+async function readNoteFiles(noteFiles: readonly NoteFile[]): Promise<Note[]> {
+  const notes = await mapConcurrent(noteFiles, CONCURRENT_FILE_READS, async ({ ref, id, file }) =>
+    parseNote(ref, id, file, await readFile(file, 'utf-8')),
+  );
   return notes.sort(byNewest);
+}
+
+export async function readJobNotes(paths: AppPaths, ref: JobRef): Promise<Note[]> {
+  return readNoteFiles(await noteFilesOf(paths, ref));
 }
 
 export async function listNotes(
@@ -236,19 +284,20 @@ export async function listNotes(
   filter: { source?: JobSource; jobId?: string } = {},
 ): Promise<Note[]> {
   const sources = filter.source ? [filter.source] : JOB_SOURCES;
-  const notes: Note[] = [];
-  for (const source of sources) {
-    if (filter.jobId) {
-      notes.push(...(await readJobNotes(paths, { source, jobId: filter.jobId })));
-      continue;
-    }
-    const dir = join(paths.notesDir, source);
-    if (!existsSync(dir)) continue;
-    for (const jobId of await readdir(dir)) {
-      notes.push(...(await readJobNotes(paths, { source, jobId })));
-    }
-  }
-  return notes.sort(byNewest);
+  const { jobId } = filter;
+  const refs = jobId
+    ? sources.map((source) => ({ source, jobId }))
+    : (await Promise.all(sources.map((source) => noteRefsIn(paths, source)))).flat();
+  const noteFiles = await mapConcurrent(refs, CONCURRENT_FILE_READS, (ref) =>
+    noteFilesOf(paths, ref),
+  );
+  return readNoteFiles(noteFiles.flat());
+}
+
+async function noteRefsIn(paths: AppPaths, source: JobSource): Promise<JobRef[]> {
+  const dir = join(paths.notesDir, source);
+  if (!existsSync(dir)) return [];
+  return (await readdir(dir)).map((jobId) => ({ source, jobId }));
 }
 
 export function notedSources(paths: AppPaths, jobId: string): JobSource[] {
@@ -284,12 +333,10 @@ export async function attachFile(
 export async function listAttachments(paths: AppPaths, ref: JobRef): Promise<Attachment[]> {
   const dir = attachmentsDir(paths, ref);
   if (!existsSync(dir)) return [];
-  const files: Attachment[] = [];
-  for (const name of (await readdir(dir)).sort()) {
+  return mapConcurrent((await readdir(dir)).sort(), CONCURRENT_FILE_READS, async (name) => {
     const file = join(dir, name);
-    files.push({ name, file, bytes: (await stat(file)).size });
-  }
-  return files;
+    return { name, file, bytes: (await stat(file)).size };
+  });
 }
 
 export async function removeAttachment(

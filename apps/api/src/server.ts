@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import {
   readRun,
   removeRun,
   RunNotFoundError,
+  runFilePath,
   runIdFromFilename,
   saveRun,
 } from './runs.ts';
@@ -51,7 +53,73 @@ const addLog = (msg: string) => {
 
 const statusEvent = () => ({ type: 'status', isScraping: activeScrape !== null });
 
-async function handleRequest(req: Request, options: ServerOptions) {
+const CACHED_RUN_LIMIT = 16;
+const jsonEncoder = new TextEncoder();
+
+interface CachedRunFile {
+  mtimeNs: bigint;
+  size: bigint;
+  bytes: Uint8Array;
+}
+
+interface ReadCache {
+  results: { signature: string; bytes: Uint8Array } | null;
+  runs: Map<string, CachedRunFile>;
+}
+
+function forgetRun(cache: ReadCache, runId: string): void {
+  cache.results = null;
+  cache.runs.delete(runId);
+}
+
+async function statOrNull(path: string) {
+  return stat(path, { bigint: true }).catch(() => null);
+}
+
+async function runsSignature(paths: AppPaths): Promise<string> {
+  const [dir, index] = await Promise.all([statOrNull(paths.runsDir), statOrNull(paths.runsIndex)]);
+  const dirPart = dir ? `${dir.mtimeNs}:${dir.ctimeNs}` : '-';
+  const indexPart = index ? `${index.mtimeNs}:${index.ctimeNs}:${index.size}` : '-';
+  return `${dirPart}|${indexPart}`;
+}
+
+function jsonBytes(bytes: Uint8Array): Response {
+  return new Response(bytes, { headers: { 'Content-Type': 'application/json' } });
+}
+
+async function resultsList(paths: AppPaths, cache: ReadCache): Promise<Response> {
+  const before = await runsSignature(paths);
+  if (cache.results?.signature === before) return jsonBytes(cache.results.bytes);
+  const results = (await listRuns(paths)).map(
+    (run): RunListEntry => ({
+      filename: `${run.runId}.json`,
+      meta: run.meta,
+      count: run.count,
+    }),
+  );
+  const bytes = jsonEncoder.encode(JSON.stringify({ results }));
+  const after = await runsSignature(paths);
+  cache.results = before === after ? { signature: after, bytes } : null;
+  return jsonBytes(bytes);
+}
+
+async function runFileResponse(paths: AppPaths, cache: ReadCache, runId: string) {
+  const file = await statOrNull(runFilePath(paths, runId));
+  const cached = cache.runs.get(runId);
+  if (file && cached && cached.mtimeNs === file.mtimeNs && cached.size === file.size) {
+    cache.runs.delete(runId);
+    cache.runs.set(runId, cached);
+    return jsonBytes(cached.bytes);
+  }
+  const bytes = jsonEncoder.encode(JSON.stringify(await readRun(paths, runId)));
+  cache.runs.delete(runId);
+  if (file) cache.runs.set(runId, { mtimeNs: file.mtimeNs, size: file.size, bytes });
+  const [oldest] = cache.runs.keys();
+  if (cache.runs.size > CACHED_RUN_LIMIT && oldest !== undefined) cache.runs.delete(oldest);
+  return jsonBytes(bytes);
+}
+
+async function handleRequest(req: Request, options: ServerOptions, cache: ReadCache) {
   const { paths } = options;
   const url = new URL(req.url);
 
@@ -128,7 +196,9 @@ async function handleRequest(req: Request, options: ServerOptions) {
 
     search(paths, settings, triage, addLog, signal)
       .then(async (output) => {
-        const outPath = await saveRun(paths, newRunId(), output);
+        const runId = newRunId();
+        const outPath = await saveRun(paths, runId, output);
+        forgetRun(cache, runId);
         addLog(`\n--- SCRAPE FINISHED: ${outPath} ---`);
       })
       .catch((err: unknown) => {
@@ -155,16 +225,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
 
   if (url.pathname === '/api/results' && req.method === 'GET') {
     try {
-      // From the run index, so history loading does not mean parsing every
-      // saved listing. A file that will not parse never reaches the index.
-      const results = (await listRuns(paths)).map(
-        (run): RunListEntry => ({
-          filename: `${run.runId}.json`,
-          meta: run.meta,
-          count: run.count,
-        }),
-      );
-      return Response.json({ results });
+      return await resultsList(paths, cache);
     } catch {
       return Response.json({ results: [] });
     }
@@ -215,7 +276,9 @@ async function handleRequest(req: Request, options: ServerOptions) {
     }
 
     try {
-      await removeRun(paths, runIdFromFilename(filename));
+      const runId = runIdFromFilename(filename);
+      await removeRun(paths, runId);
+      forgetRun(cache, runId);
       return Response.json({ success: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete';
@@ -227,7 +290,7 @@ async function handleRequest(req: Request, options: ServerOptions) {
     const filename = url.pathname.split('/').pop();
     if (filename?.endsWith('.json')) {
       try {
-        return Response.json(await readRun(paths, runIdFromFilename(filename)));
+        return await runFileResponse(paths, cache, runIdFromFilename(filename));
       } catch {
         return new Response('Not found', { status: 404 });
       }
@@ -260,8 +323,9 @@ export interface RunningServer {
 /** Resolves once the socket is bound. */
 export function startServer(options: ServerOptions): Promise<RunningServer> {
   const log = options.onLog ?? ((msg: string) => process.stderr.write(`${msg}\n`));
+  const cache: ReadCache = { results: null, runs: new Map() };
   const server = createServer((req, res) => {
-    void respond(req, res, options, log);
+    void respond(req, res, options, cache, log);
   });
 
   const close = (): Promise<void> => {
@@ -291,6 +355,7 @@ async function respond(
   req: IncomingMessage,
   res: ServerResponse,
   options: ServerOptions,
+  cache: ReadCache,
   log: (msg: string) => void,
 ) {
   const abortController = new AbortController();
@@ -298,7 +363,7 @@ async function respond(
 
   try {
     const request = nodeRequestToFetchRequest(req, abortController.signal);
-    const response = await handleRequest(request, options);
+    const response = await handleRequest(request, options, cache);
     await writeFetchResponse(res, response);
   } catch (err) {
     if (abortController.signal.aborted) {

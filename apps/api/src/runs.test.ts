@@ -405,3 +405,98 @@ describe('reading a run only when it may hold a job', () => {
     await expect(readRunsThatMayHold(paths, ['corrupt'], '1')).rejects.toThrow('Run not found');
   });
 });
+
+describe('the job index', () => {
+  const jobIndex = (paths: AppPaths) => join(paths.runsDir, 'jobs.index');
+
+  interface IndexFile {
+    version: number;
+    runs: Record<string, { mtimeNs: string; size: number; jobIds: string[] }>;
+  }
+
+  async function readIndexFile(paths: AppPaths): Promise<IndexFile> {
+    return JSON.parse(await readFile(jobIndex(paths), 'utf-8')) as IndexFile;
+  }
+
+  async function indexedJobIds(paths: AppPaths): Promise<Record<string, string[]>> {
+    const { runs } = await readIndexFile(paths);
+    return Object.fromEntries(Object.entries(runs).map(([runId, run]) => [runId, run.jobIds]));
+  }
+
+  test('trusts a saved run entry and skips the file while the file is unchanged', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    const file = await readIndexFile(paths);
+    const run = file.runs['run-1'];
+    if (!run) throw new Error('run-1 is not indexed');
+    file.runs['run-1'] = { ...run, jobIds: [] };
+    await writeFile(jobIndex(paths), JSON.stringify(file), 'utf-8');
+
+    expect(await readRunsThatMayHold(paths, ['run-1'], '1')).toEqual([]);
+  });
+
+  test('reads a run file again once it is overwritten outside saveRun', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    await writeFile(
+      join(paths.runsDir, 'run-1.json'),
+      JSON.stringify(output('2026-08-02T00:00:00.000Z', ['2', '3'])),
+      'utf-8',
+    );
+
+    const found = await readRunsThatMayHold(paths, ['run-1'], '2');
+    expect(found.map(({ runId }) => runId)).toEqual(['run-1']);
+    expect(await indexedJobIds(paths)).toEqual({ 'run-1': ['2', '3'] });
+  });
+
+  test('listing runs indexes the files it had to read', async () => {
+    const paths = await runsIn(legacy);
+    await listRuns(paths);
+    expect(await indexedJobIds(paths)).toEqual({ legacy: ['1'] });
+  });
+
+  test('listing runs drops runs deleted by hand', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    await saveRun(paths, 'run-2', output('2026-08-02T00:00:00.000Z', ['2']));
+    await rm(join(paths.runsDir, 'run-2.json'));
+
+    await listRuns(paths);
+    expect(await indexedJobIds(paths)).toEqual({ 'run-1': ['1'] });
+  });
+
+  test('a removed run leaves the index, so a new file under its id is read', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    await removeRun(paths, 'run-1');
+    await writeFile(
+      join(paths.runsDir, 'run-1.json'),
+      JSON.stringify(output('2026-08-02T00:00:00.000Z', ['2'])),
+      'utf-8',
+    );
+
+    const found = await readRunsThatMayHold(paths, ['run-1'], '2');
+    expect(found.map(({ runId }) => runId)).toEqual(['run-1']);
+  });
+
+  test('a corrupt or missing index falls back to reading every run', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    for (const damage of [
+      () => writeFile(jobIndex(paths), 'not json', 'utf-8'),
+      () => writeFile(jobIndex(paths), JSON.stringify({ version: 2, runs: { 'run-1': 7 } })),
+      () => rm(jobIndex(paths)),
+    ]) {
+      await damage();
+      const found = await readRunsThatMayHold(paths, ['run-1'], '1');
+      expect(found.map(({ runId }) => runId)).toEqual(['run-1']);
+    }
+  });
+
+  test('is not a run to list', async () => {
+    const paths = await emptyStore();
+    await saveRun(paths, 'run-1', output('2026-08-01T00:00:00.000Z', ['1']));
+    expect(existsSync(jobIndex(paths))).toBe(true);
+    expect((await listRuns(paths)).map((run) => run.runId)).toEqual(['run-1']);
+  });
+});
