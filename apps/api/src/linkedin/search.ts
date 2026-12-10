@@ -105,11 +105,11 @@ async function cardCompany(card: Locator): Promise<string | null> {
   }
 }
 
-/** A slow page is the usual cause and a retry often fixes it, so the hint leads with that. */
 function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && error.name === 'TimeoutError';
 }
 
+/** A slow page is the usual cause and a retry often fixes it, so the hint leads with that. */
 function notShown(name: string, selector: string, timeoutMs: number): string {
   return `LinkedIn's ${name} did not appear within ${timeoutMs / 1000}s (selector: ${selector}). LinkedIn is often just slow, so retry, or raise --timeout. If it keeps failing, LinkedIn may have changed its page layout.`;
 }

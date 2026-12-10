@@ -16,9 +16,11 @@ export interface BrowserSession {
   close(): Promise<void>;
 }
 
-let playwright: Promise<typeof import('playwright')> | undefined;
+type Playwright = typeof import('playwright');
 
-function loadPlaywright(): Promise<typeof import('playwright')> {
+let playwright: Promise<Playwright> | undefined;
+
+function loadPlaywright(): Promise<Playwright> {
   playwright ??= import('playwright');
   return playwright;
 }
