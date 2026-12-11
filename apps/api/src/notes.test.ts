@@ -242,6 +242,21 @@ describe('editing', () => {
     );
   });
 
+  test('applies the edit to the note as it is once the edit is ready', async () => {
+    const paths = await notesPaths();
+    const written = await writeNote(paths, note());
+
+    const { note: edited } = await updateNote(paths, UNSTOP_4055, written.noteId, async () => {
+      await updateNote(paths, UNSTOP_4055, written.noteId, () => ({
+        url: 'https://example.com/new',
+      }));
+      return { body: 'New body.' };
+    });
+
+    expect([edited.url, edited.body]).toEqual(['https://example.com/new', 'New body.']);
+    expect(await readNote(paths, UNSTOP_4055, written.noteId)).toEqual(edited);
+  });
+
   test('refuses a note whose front matter does not parse, before asking for the edit', async () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());

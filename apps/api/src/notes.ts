@@ -254,6 +254,18 @@ export async function readNote(paths: AppPaths, ref: JobRef, id: string): Promis
   return parseNote(ref, id, file, await readFile(file, 'utf-8'));
 }
 
+async function readEditableNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
+  const file = existingNoteFile(paths, ref, id);
+  const parts = splitNote(await readFile(file, 'utf-8'));
+  if (parts.front === 'unreadable') {
+    throw new CliError(
+      'ERROR',
+      `The front matter in ${file} is not valid YAML. Fix it by hand, then edit again.`,
+    );
+  }
+  return noteFromParts(ref, id, file, parts);
+}
+
 /**
  * Rewrites a note in place. The file name is the note's identity, so a new title
  * changes the front matter and never the path. An edit that says nothing the note
@@ -266,16 +278,8 @@ export async function updateNote(
   id: string,
   editOf: (current: Note) => NoteEdit | Promise<NoteEdit>,
 ): Promise<NoteUpdate> {
-  const file = existingNoteFile(paths, ref, id);
-  const parts = splitNote(await readFile(file, 'utf-8'));
-  if (parts.front === 'unreadable') {
-    throw new CliError(
-      'ERROR',
-      `The front matter in ${file} is not valid YAML. Fix it by hand, then edit again.`,
-    );
-  }
-  const current = noteFromParts(ref, id, file, parts);
-  const edit = await editOf(current);
+  const edit = await editOf(await readEditableNote(paths, ref, id));
+  const current = await readEditableNote(paths, ref, id);
   const text = serializeNote({
     ...current,
     title: edit.title ?? current.title,

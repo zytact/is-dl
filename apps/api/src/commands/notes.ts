@@ -258,12 +258,17 @@ export async function notesCommand(base: CliBase, argv: string[]): Promise<void>
       }
       const source = await resolveSource(ctx, first, flagSource);
       const ref = { source, jobId: first };
-      const current = await resolveNote(ctx, ref, values.note);
-      const { note, changed } = await updateNote(ctx.paths, ref, current.noteId, async (read) => ({
-        title: values.title,
-        url: values.url,
-        body: await editedBody(ctx, values, read.body),
-      }));
+      const target = await resolveNote(ctx, ref, values.note);
+      const { note, changed } = await updateNote(
+        ctx.paths,
+        ref,
+        target.noteId,
+        async (editable) => ({
+          title: values.title,
+          url: values.url,
+          body: await editedBody(ctx, values, editable.body),
+        }),
+      );
       const human = changed
         ? `Updated ${note.noteId} in ${note.file}`
         : `No change to ${note.noteId}. An editor that returns before you close it needs its wait flag, as "code -w" does.`;
