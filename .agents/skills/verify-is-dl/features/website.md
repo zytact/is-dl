@@ -30,7 +30,7 @@ Use `scripts/browser.mjs` against the dedicated Chromium that launch started:
 
 For a Y Combinator search, deselect `LinkedIn` and `Unstop` instead. The `Y COMBINATOR` panel then holds the role buttons, `#ycombinatorMaxExperience`, and the `YC_SKIP_US_ONLY` flag joins the FLAGS panel. Set the limit to 2, run it, open the run in the inspector, and capture the job detail with its `APPLY_LINK` button.
 
-For a Wellfound search, deselect `LinkedIn`, `Unstop` and `Y Combinator`. The `WELLFOUND` panel then holds the role buttons and `#wellfoundMaxExperience`. Fill `#location` with `India`, `#limit` with 2 and `#wellfoundMaxExperience` with 1, run it, and capture the inspector's job detail. A job with a rupee salary shows `INR 960,000 - 1,200,000 / ANNUALLY` style figures above its compensation text.
+For a Wellfound search, deselect `LinkedIn`, `Unstop` and `Y Combinator`. The `WELLFOUND` panel then holds the role buttons and `#wellfoundMaxExperience`. Fill `#keywords` with `software`, `#location` with `India`, `#limit` with 2 and `#wellfoundMaxExperience` with 1. The form requires keywords even though Wellfound ignores them, and with `#keywords` empty `INITIATE_SEQUENCE` does nothing. Run it and capture the inspector's job detail. Its `PAYLOAD_DESCRIPTION` holds the description read from the job's own page, and the detail column scrolls on its own, so scroll it into view before the screenshot. A job with a rupee salary shows `INR 960,000 - 1,200,000 / ANNUALLY` style figures above its compensation text.
 
 ### Proof
 
