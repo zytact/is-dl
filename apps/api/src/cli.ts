@@ -68,7 +68,7 @@ Commands:
   update                    Install the latest release
 
 Global flags:
-  --json                    Machine-readable JSON on stdout, logs on stderr
+  --json                    JSON on stdout, no stderr logs unless --verbose
   -q, --quiet               Suppress progress logs
       --verbose             Debug-level logs on stderr
       --config <path>       Use this config file only
