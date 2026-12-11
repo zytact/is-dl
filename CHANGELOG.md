@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.3](https://github.com/zytact/is-dl/compare/v0.3.2...v0.3.3) (2026-12-10)
+
+
+### Performance Improvements
+
+* **api:** cut non-LinkedIn startup 7x and speed up classifiers 4x ([#102](https://github.com/zytact/is-dl/issues/102)) ([dce784f](https://github.com/zytact/is-dl/commit/dce784fd2f33b92973c88c5bb57e62332710f26d))
+* **api:** index run job ids, parallelize disk reads and cache API responses ([#103](https://github.com/zytact/is-dl/issues/103)) ([10a0ade](https://github.com/zytact/is-dl/commit/10a0ade2f598d11c72414cb18b6e7a04497195b9))
+* **api:** speed up Y Combinator 5x, cut fixed scraper waits and parallelize resume builds ([#104](https://github.com/zytact/is-dl/issues/104)) ([5ff5f30](https://github.com/zytact/is-dl/commit/5ff5f30fac4997ae338f0c98efbd4a3c6151e231))
+* **ui:** cache opened runs and remove blocking transitions in web and TUI ([#105](https://github.com/zytact/is-dl/issues/105)) ([8b74ba0](https://github.com/zytact/is-dl/commit/8b74ba0f93d28ff65eebc23b2a56a5e4c63e7165))
+
 ## [0.3.2](https://github.com/zytact/is-dl/compare/v0.3.1...v0.3.2) (2026-12-08)
 
 
