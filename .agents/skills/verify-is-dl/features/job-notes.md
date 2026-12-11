@@ -9,6 +9,7 @@ Keep markdown and binary attachments beside a job without tying them to an appli
 - Fill company and role from a saved run.
 - Edit body, title, or URL in place, preserving the note id, path, and creation date.
 - Report unchanged edits without rewriting the file.
+- Keep the `$EDITOR` draft and print its path when the editor fails or the save after it fails.
 - List, show, locate, and remove notes.
 - Copy attachments unchanged while sanitizing their names.
 - Separate jobs by source when numeric ids collide.
@@ -27,7 +28,7 @@ JOB_ID="$(node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.ar
 printf 'Hiring process\n\nTechnical screen first.  \n' >"$EV/note-input.md"
 printf 'brief bytes\n' >"$EV/take home.txt"
 
-$D notes add "$JOB_ID" --source unstop --file "$EV/note-input.md" --json >"$EV/note-add.json"
+$D notes add "$JOB_ID" --source unstop --url https://example.com/brief --file "$EV/note-input.md" --json >"$EV/note-add.json"
 $D notes attach "$JOB_ID" --source unstop --file "$EV/take home.txt" --json >"$EV/note-attach.json"
 $D notes show "$JOB_ID" --source unstop --json >"$EV/note-show.json"
 NOTE_ID="$(node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(v.note.noteId)' "$EV/note-add.json")"
@@ -37,6 +38,9 @@ $D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --url ' ' --json >"$EV
 $D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --url ' ' --json >"$EV/note-blank-url-again.json"
 VISUAL='' EDITOR='sed -i s/first/next/' $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-editor.json"
 $D notes show "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-after.json"
+NOTE_FILE="$(node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(v.notes[0].file)' "$EV/note-after.json")"
+VISUAL='' EDITOR="printf 'draft to keep\n' > note.md && rm '$NOTE_FILE' && true" $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --quiet >"$EV/note-failed-save.txt"
+echo "exit $?" >>"$EV/note-failed-save.txt"
 ```
 
 ### Proof
@@ -44,6 +48,8 @@ $D notes show "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-afte
 `note-show.json` reports the note and attachment under `unstop:jobId`. The note file body exactly matches `note-input.md`, including the trailing spaces and final newline. The attached file is named `take-home.txt`, and a byte comparison with the input succeeds.
 
 The title edit keeps the body and file path. Repeating the original body returns `changed: false`. The first blank `--url` returns `changed: true` and `url: null`, the second returns `changed: false`, and `notes show` agrees with both. The TTY editor changes `first` to `next`, and the final note retains its id, path, creation date, and updated title.
+
+This edit runs last because it deletes the note while the editor is open. `note-failed-save.txt` contains `No note "<noteId>" for unstop:<jobId>. Draft kept at <file>.` and `exit 1`, and the named draft file still holds `draft to keep`. Delete the draft's `is-dl-note-*` directory afterwards.
 
 ## Gotchas
 

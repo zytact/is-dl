@@ -63,22 +63,30 @@ async function readBody(ctx: Ctx, values: BodyFlags): Promise<string> {
 }
 
 /**
- * The replacement body for an edit, or undefined to leave the text as it is. An edit that
- * only names front matter never asks for a body, so `--title` alone rewrites the title
- * rather than waiting on an editor or an empty stdin. Otherwise the body comes from the
- * flags, from a pipe, or from $EDITOR. Only the body reaches the editor, so front matter
- * stays managed by --title and --url.
+ * Saves an edit through `save`, handing it the replacement body, or undefined to leave the
+ * text as it is. An edit that only names front matter never asks for a body, so `--title`
+ * alone rewrites the title rather than waiting on an editor or an empty stdin. Otherwise the
+ * body comes from the flags, from a pipe, or from $EDITOR. Only the body reaches the editor,
+ * so front matter stays managed by --title and --url.
  */
-async function editedBody(
+async function saveEdit<T>(
   ctx: Ctx,
   values: BodyFlags & { title?: string; url?: string },
   current: string,
-): Promise<string | undefined> {
+  save: (body: string | undefined) => Promise<T>,
+): Promise<T> {
   const flagged = await flagBody(ctx, values);
-  if (flagged !== undefined) return flagged;
-  if (values.title !== undefined || values.url !== undefined) return undefined;
-  if (!process.stdin.isTTY) return nonEmpty(await readStdin());
+  if (flagged !== undefined) return save(flagged);
+  if (values.title !== undefined || values.url !== undefined) return save(undefined);
+  if (!process.stdin.isTTY) return save(nonEmpty(await readStdin()));
+  return saveFromEditor(ctx, current, save);
+}
 
+async function saveFromEditor<T>(
+  ctx: Ctx,
+  current: string,
+  save: (body: string) => Promise<T>,
+): Promise<T> {
   const editor = ctx.env.VISUAL || ctx.env.EDITOR;
   if (!editor) {
     throw new CliError('USAGE', 'No $EDITOR set. Pass --text, --file <path>, or pipe the note in.');
@@ -93,8 +101,8 @@ async function editedBody(
     stdio: 'inherit',
     shell: true,
   });
-  // The draft is deleted only once it is safely back in the note. An editor that dies
-  // after a save would otherwise take the text with it, so the error names the file.
+  // The draft is deleted only once it is safely back in the note. A failed editor run or
+  // save would otherwise take the text with it, so the error names the file.
   if (error) {
     throw new CliError(
       'ERROR',
@@ -106,8 +114,18 @@ async function editedBody(
     throw new CliError('ERROR', `${editor} ${how}. Draft kept at ${file}.`);
   }
   const edited = nonEmpty(await readFile(file, 'utf-8'));
+  const saved = await save(edited).catch((failure: unknown) => {
+    throw draftKeptError(failure, file);
+  });
   await rm(dir, { recursive: true, force: true });
-  return edited;
+  return saved;
+}
+
+function draftKeptError(failure: unknown, file: string): CliError {
+  const kept = `Draft kept at ${file}.`;
+  if (failure instanceof CliError) return new CliError(failure.code, `${failure.message} ${kept}`);
+  const message = failure instanceof Error ? failure.message : String(failure);
+  return new CliError('ERROR', `${message}. ${kept}`);
 }
 
 async function readStdin(): Promise<string> {
@@ -259,11 +277,9 @@ export async function notesCommand(base: CliBase, argv: string[]): Promise<void>
       const source = await resolveSource(ctx, first, flagSource);
       const ref = { source, jobId: first };
       const current = await resolveNote(ctx, ref, values.note);
-      const { note, changed } = await updateNote(ctx.paths, ref, current.noteId, {
-        title: values.title,
-        url: values.url,
-        body: await editedBody(ctx, values, current.body),
-      });
+      const { note, changed } = await saveEdit(ctx, values, current.body, (body) =>
+        updateNote(ctx.paths, ref, current.noteId, { title: values.title, url: values.url, body }),
+      );
       const human = changed
         ? `Updated ${note.noteId} in ${note.file}`
         : `No change to ${note.noteId}. An editor that returns before you close it needs its wait flag, as "code -w" does.`;
