@@ -65,7 +65,7 @@ The broken-front-matter `list` and `show` exit 0. `broken-list.json` lists the g
 ## Gotchas
 
 - The source, job id, and note id come from the path. Front matter does not carry identity.
-- Front matter that YAML cannot parse, or that is not a mapping, reads as empty: the title comes from the body and `createdAt` from the note id. `notes edit` refuses a note whose front matter YAML cannot parse, before any editor opens, so the user fixes it by hand. A non-mapping block is not refused, and an edit replaces it with fresh front matter.
+- Front matter that YAML cannot parse, or that is not a mapping, reads as empty. The title comes from the body and `createdAt` from the note id. `notes edit` refuses a note whose front matter YAML cannot parse, before any editor opens, so the user fixes it by hand. `notes edit` accepts a non-mapping block and replaces it with fresh front matter.
 - `notes add` needs a saved run unless `--source` supplies the board.
 - A title or URL-only edit leaves the body alone. Otherwise `--text` or `--file` supplies the body, a pipe supplies stdin, or a TTY opens `VISUAL` before `EDITOR`.
 - Use `drive.sh --tty` for full-session notes. `cli.sh --tty` uses separate CLI-only state. Python 3 and the chosen editor are prerequisites for the TTY recipe.
