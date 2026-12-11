@@ -12,7 +12,7 @@ Search LinkedIn, Unstop, Y Combinator, Wellfound, or any mix of them, normalize 
 - Local Unstop keyword, location, and remote filtering.
 - Y Combinator role pages with `--ycombinator-roles`, filtered on fields each listing publishes: `--job-type` against its type, `--remote-only` and `--location` against its location, `--ycombinator-max-experience` against its minimum experience, and `--ycombinator-skip-us-only` against its visa field. Keywords are not matched there.
 - `applyUrl` on each Y Combinator job.
-- Wellfound role pages with `--wellfound-roles`, read for the place `--location` names as Wellfound's slug, such as `india`, or the remote page for `Remote` or `--remote-only` with no location. Up to 3 pages per role, filtered on fields each listing publishes: `--job-type` against its type, `--remote-only` against its remote flag, and `--wellfound-max-experience` against its minimum years. Keywords are not matched there.
+- Wellfound role pages with `--wellfound-roles`, read for the place `--location` names as Wellfound's slug, such as `india`, or the remote page for `Remote` or `--remote-only` with no location. Up to 3 pages per role, filtered on fields each listing publishes: `--job-type` against its type, `--remote-only` against its remote flag, and `--wellfound-max-experience` against its minimum years. Keywords are not matched there. Search pages carry no description, so each returned job's description comes from its own job page.
 - Unpaid, applied, and seen filtering across sources.
 - A company blocklist from the `blocked-companies` config key or `--blocked-companies`, which every source applies while it pages.
 - Partial source failure with per-source status in `meta.sources[]`.
@@ -49,7 +49,7 @@ node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf
   "$EV/ycombinator.json" >"$EV/ycombinator.txt"
 ```
 
-Wellfound needs no account. One search costs one request per page, and a page holds about 35 listings, so a limit of 40 reads 2 to 3 pages. Run the paging, filter and blocklist proof in one search, taking a company to block from a first small one:
+Wellfound needs no account. One search costs one request per page plus one per returned job, and a page holds about 35 listings, so a limit of 40 reads 2 to 3 pages and up to 40 job pages. Run the paging, filter and blocklist proof in one search, taking a company to block from a first small one:
 
 ```bash
 $D search -k software --source wellfound -l India --wellfound-max-experience 1 --limit 5 \
@@ -190,6 +190,7 @@ For multi-source behavior, prove each entry in `meta.sources[]`. Exit 0 alone is
 - Wellfound ignores the keywords, and `--location` is a page slug rather than a filter. `India` reads `/role/l/<role>/india`. A name Wellfound has no page for, such as `Bangalore, India`, fails the source with exit 2 instead of reading the broader page Wellfound redirects to. In a mixed search that marks only `wellfound` failed.
 - A Wellfound listing with no minimum experience counts as 0 years, so it passes `--wellfound-max-experience`. Senior roles with the field empty do get through.
 - Wellfound blocking shows as `Wellfound blocked the request for <url> (HTTP 403)`, or `(a Cloudflare challenge page)`. A page with no `__NEXT_DATA__` or no search results fails with `Wellfound may have changed its page format.` Both need Wellfound to change, so neither has a live recipe.
+- A Wellfound job page that fails, or has no JSON-LD `JobPosting`, logs `WARNING: no description for listing <id>` and keeps the job with a null `descriptionText`. Three in a row stop the description requests. It needs Wellfound to fail, so it has no live recipe.
 - A job skipped as seen or applied is not counted again as blocked, so prove the blocklist without `--exclude-seen`.
 - Y Combinator `postedAtIso` is approximate. The board publishes an age such as `about 7 hours`, not a date.
 - A blocklist entry matches a company whose name contains it as whole words, ignoring case and punctuation. `UM IT` blocks `UM IT Solutions` and leaves `Premium IT` alone.

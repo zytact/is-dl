@@ -4,7 +4,7 @@ import { relativeDay } from '../normalize.ts';
 import { CURRENCY } from '../parse.ts';
 import { classifyPay, TOKEN_CEILING_INR } from '../pay.ts';
 import type { JobListing, PayAmount, PayInfo } from '../types.ts';
-import { WF_ORIGIN, type WfListing } from './api.ts';
+import { jobPageUrl, WF_ORIGIN, type WfListing } from './api.ts';
 
 /** `L` is a lakh and `Cr` a crore, the way Wellfound writes rupees. */
 const MAGNITUDE: Record<string, number> = { k: 1_000, m: 1_000_000, l: 100_000, cr: 10_000_000 };
@@ -37,11 +37,9 @@ export function parseSalary(salary: string): PayAmount | null {
   };
 }
 
-function classifyWellfoundPay(listing: WfListing): PayInfo {
+function classifyWellfoundPay(listing: WfListing, descriptionText: string | null): PayInfo {
   const salary = salaryText(listing.compensation);
-  if (salary === null) {
-    return classifyPay({ descriptionText: listing.description, requirementsText: null });
-  }
+  if (salary === null) return classifyPay({ descriptionText, requirementsText: null });
 
   const amount = parseSalary(salary);
   const token = amount?.currency === 'INR' && (amount.max ?? 0) / 12 < TOKEN_CEILING_INR;
@@ -79,9 +77,12 @@ function requirementsText(listing: WfListing): string | null {
   return lines.length ? lines.join('\n') : null;
 }
 
-export function toJobListing(listing: WfListing, now: Date = new Date()): JobListing {
+export function toJobListing(
+  listing: WfListing,
+  descriptionText: string | null,
+  now: Date = new Date(),
+): JobListing {
   const requirements = requirementsText(listing);
-  const descriptionText = listing.description;
   const location = locationText(listing);
   const jobType = listing.jobType ? capitalize(listing.jobType) : null;
   const postedAtIso =
@@ -90,7 +91,7 @@ export function toJobListing(listing: WfListing, now: Date = new Date()): JobLis
   return {
     source: 'wellfound',
     jobId: listing.id,
-    jobUrl: `${WF_ORIGIN}/jobs/${listing.id}-${listing.slug}`,
+    jobUrl: jobPageUrl(listing),
     title: listing.title,
     companyName: listing.companyName,
     companyUrl: listing.companySlug ? `${WF_ORIGIN}/company/${listing.companySlug}` : null,
@@ -106,7 +107,7 @@ export function toJobListing(listing: WfListing, now: Date = new Date()): JobLis
       descriptionText,
       requirementsText: requirements,
     }),
-    pay: classifyWellfoundPay(listing),
+    pay: classifyWellfoundPay(listing, descriptionText),
     locationConflict: detectLocationConflict({
       workplace: listing.remote ? 'remote' : 'onsite',
       jobType,

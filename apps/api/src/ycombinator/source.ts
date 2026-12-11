@@ -1,5 +1,6 @@
 import {
   checkAbort,
+  describeEach,
   sameJobType,
   type SourceContext,
   type SourceRunner,
@@ -9,9 +10,6 @@ import { mapConcurrent } from '../concurrent.ts';
 import type { JobListing, SearchQuery, YcombinatorOptions } from '../types.ts';
 import { fetchDescription, fetchRolePage, type YcPosting } from './api.ts';
 import { locationSearchText, minExperienceYears, toJobListing } from './map.ts';
-
-/** After this many listing pages fail in a row, the rest keep a null description. */
-const MAX_DESCRIPTION_FAILURES = 3;
 
 /**
  * Every check reads a field the listing publishes. Keywords are not matched:
@@ -53,48 +51,6 @@ async function fetchPostings(
   return postings;
 }
 
-async function describeCandidates(
-  candidates: readonly YcPosting[],
-  { onLog, signal }: SourceContext,
-): Promise<JobListing[]> {
-  let failures = 0;
-  let succeeded = false;
-  let gaveUp = false;
-
-  const describe = async (posting: YcPosting): Promise<JobListing> => {
-    if (gaveUp) return toJobListing(posting, null);
-    checkAbort(signal);
-    try {
-      const description = await fetchDescription(posting, signal);
-      failures = 0;
-      succeeded = true;
-      return toJobListing(posting, description);
-    } catch (error) {
-      checkAbort(signal);
-      failures++;
-      const reason = error instanceof Error ? error.message : String(error);
-      onLog(`WARNING: no description for listing ${posting.id}: ${reason}`);
-      if (failures >= MAX_DESCRIPTION_FAILURES && !gaveUp) {
-        gaveUp = true;
-        onLog('WARNING: listing pages keep failing, so the rest get no description.');
-      }
-      return toJobListing(posting, null);
-    }
-  };
-
-  const probed: JobListing[] = [];
-  for (const posting of candidates) {
-    if (succeeded || gaveUp) break;
-    probed.push(await describe(posting));
-  }
-  const rest = await mapConcurrent(
-    candidates.slice(probed.length),
-    DESCRIPTION_CONCURRENCY,
-    describe,
-  );
-  return [...probed, ...rest];
-}
-
 async function scrape(
   query: SearchQuery,
   options: YcombinatorOptions,
@@ -116,7 +72,12 @@ async function scrape(
     candidates.push(posting);
   }
 
-  const kept = await describeCandidates(candidates, ctx);
+  const kept = await describeEach(
+    candidates,
+    DESCRIPTION_CONCURRENCY,
+    { fetchDescription, toJobListing },
+    ctx,
+  );
 
   onLog(`Kept ${kept.length} of ${postings.size} listings.`);
   gate.report(onLog);

@@ -178,7 +178,7 @@ Keep action and result evidence together:
 
 Use the real public path. A website proof types into the form and clicks its button. A TUI proof sends keys to the running binary. Stateful proofs inspect both the visible result and the persisted file. Mocks stay in unit tests at existing source boundaries.
 
-Unstop is the default live source because it needs no account. Y Combinator needs none either, and costs one request per role page plus one per returned job. Wellfound needs none and costs one request per page of about 35 listings, at most 3 per role. `--out -` skips the run store and cannot prove cross-surface persistence. Never submit an application during verification. `apps add` only records local state.
+Unstop is the default live source because it needs no account. Y Combinator needs none either, and costs one request per role page plus one per returned job. Wellfound needs none and costs one request per page of about 35 listings, at most 3 per role, plus one per returned job. `--out -` skips the run store and cannot prove cross-surface persistence. Never submit an application during verification. `apps add` only records local state.
 
 Store proofs under `.local/verify-evidence/is-dl/<UTC timestamp>/`. Cleanup preserves that tree, and `.gitignore` excludes `.local/`.
 
