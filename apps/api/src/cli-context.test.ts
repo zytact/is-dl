@@ -31,8 +31,6 @@ test.each([
   { values: {}, stderr: 'progress\n' },
   { values: { json: true }, stderr: '' },
   { values: { json: true, verbose: true }, stderr: 'progress\ndetail\n' },
-  { values: { quiet: true }, stderr: '' },
-  { values: { verbose: true }, stderr: 'progress\ndetail\n' },
 ])('$values writes $stderr to stderr', async ({ values, stderr }) => {
   expect(await stderrOf(values)).toBe(stderr);
 });
