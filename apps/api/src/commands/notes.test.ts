@@ -1,26 +1,16 @@
-import { mkdtemp, stat, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { stat, utimes } from 'node:fs/promises';
 import { describe, expect, test } from 'vite-plus/test';
 import type { CliBase } from '../cli-context.ts';
 import { type Note, readJobNotes, writeNote } from '../notes.ts';
-import { resolvePaths } from '../paths.ts';
 import { notesCommand } from './notes.ts';
+import { tempCliBase } from './temp-cli-base.ts';
 
 const REF = { source: 'unstop', jobId: '4055' } as const;
 
 /** A CLI base rooted in a fresh temp data directory holding one note. */
 async function base(): Promise<CliBase> {
-  const home = await mkdtemp(join(tmpdir(), 'is-dl-notes-cmd-'));
-  const env = {
-    XDG_CONFIG_HOME: join(home, 'config'),
-    XDG_DATA_HOME: join(home, 'data'),
-    XDG_STATE_HOME: join(home, 'state'),
-    XDG_CACHE_HOME: join(home, 'cache'),
-  } satisfies NodeJS.ProcessEnv;
-
-  const paths = resolvePaths(env, home, 'linux');
-  await writeNote(paths, {
+  const ctx = await tempCliBase('notes-cmd');
+  await writeNote(ctx.paths, {
     ...REF,
     title: 'Comp and process',
     url: 'https://ex.com/doc',
@@ -29,7 +19,7 @@ async function base(): Promise<CliBase> {
     createdAt: '2026-09-03T10:15:00.000Z',
     body: 'Stipend is 40k a month.\n',
   });
-  return { paths, cwd: home, env, signal: new AbortController().signal };
+  return ctx;
 }
 
 async function edit(argv: string[]): Promise<Note> {

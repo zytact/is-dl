@@ -1,14 +1,12 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
-import type { CliBase } from '../cli-context.ts';
 import { CliError } from '../errors.ts';
 import { ensureDir } from '../fs.ts';
-import { resolvePaths } from '../paths.ts';
 import { array, constantFrom, forAll } from '../property.ts';
 import { resumeCommand } from './resume.ts';
+import { tempCliBase } from './temp-cli-base.ts';
 
 const build = vi.hoisted(() => ({
   compile: vi.fn(),
@@ -20,17 +18,6 @@ vi.mock('../resume/build.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../resume/build.ts')>()),
   ...build,
 }));
-
-async function base(): Promise<CliBase> {
-  const home = await mkdtemp(join(tmpdir(), 'is-dl-resume-cmd-'));
-  const env = { XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') };
-  return {
-    paths: resolvePaths(env, home, 'linux'),
-    cwd: home,
-    env,
-    signal: new AbortController().signal,
-  };
-}
 
 function quietly(run: () => Promise<void>): Promise<void> {
   vi.spyOn(process.stdout, 'write').mockReturnValue(true);
@@ -49,7 +36,7 @@ describe('resume build properties', () => {
     await forAll(
       array(outcome, { minLength: 1, maxLength: 5 }),
       async (outcomes) => {
-        const ctx = await base();
+        const ctx = await tempCliBase('resume-cmd');
         await quietly(() => resumeCommand(ctx, ['init']));
         const published = join(ctx.paths.resumeBuildDir, 'default', 'resume.pdf');
         let lastGood: string | null = null;
@@ -100,7 +87,7 @@ describe('resume build --all', () => {
   ] as const)(
     'reports every failed variant with code %s',
     async (code, alphaOutcome, gammaOutcome) => {
-      const ctx = await base();
+      const ctx = await tempCliBase('resume-cmd');
       await quietly(() => resumeCommand(ctx, ['init']));
       await writeFile(
         join(ctx.paths.resumeDir, 'variants.yaml'),

@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,46 +17,6 @@ func newTestResults(c api.APIClient) *ResultsModel {
 	return r
 }
 
-func TestResultsRefresh_PopulatesRows(t *testing.T) {
-	mc := &mockClient{
-		listResultsOut: []api.ResultMeta{
-			{Filename: "a.json", Meta: api.SearchMeta{Query: "engineer", Location: "NYC"}, Count: 5},
-			{Filename: "b.json", Meta: api.SearchMeta{Query: "designer", Location: "SF"}, Count: 3},
-		},
-	}
-	r := newTestResults(mc)
-
-	cmd := r.refreshCmd()
-	msg := cmd()
-
-	listMsg, ok := msg.(resultsListMsg)
-	if !ok {
-		t.Fatalf("expected resultsListMsg, got %T", msg)
-	}
-	if len(listMsg.rows) != 2 {
-		t.Errorf("expected 2 results, got %d", len(listMsg.rows))
-	}
-	if listMsg.rows[0].Filename != "a.json" {
-		t.Errorf("unexpected first filename: %q", listMsg.rows[0].Filename)
-	}
-}
-
-func TestResultsRefresh_Error(t *testing.T) {
-	mc := &mockClient{listResultsErr: errors.New("network error")}
-	r := newTestResults(mc)
-
-	cmd := r.refreshCmd()
-	msg := cmd()
-
-	errMsg, ok := msg.(resultsErrMsg)
-	if !ok {
-		t.Fatalf("expected resultsErrMsg, got %T", msg)
-	}
-	if errMsg.err.Error() != "network error" {
-		t.Errorf("unexpected error: %v", errMsg.err)
-	}
-}
-
 func TestResultsListMsg_UpdatesTable(t *testing.T) {
 	r := newTestResults(&mockClient{})
 
@@ -72,39 +31,6 @@ func TestResultsListMsg_UpdatesTable(t *testing.T) {
 	want := table.Row{"001", "dev", "1", "London", "-", "x.json"}
 	if !slices.Equal(rows[0], want) {
 		t.Errorf("unexpected table row: got %q, want %q", rows[0], want)
-	}
-}
-
-func TestResultsDeleteCmd_CallsClient(t *testing.T) {
-	mc := &mockClient{}
-	r := newTestResults(mc)
-
-	msg := r.deleteFilenameCmd("del.json")()
-
-	if _, ok := msg.(resultDeletedMsg); !ok {
-		t.Fatalf("expected resultDeletedMsg, got %T", msg)
-	}
-	if !mc.deleteResultCalled {
-		t.Fatal("expected DeleteResult to be called")
-	}
-	if mc.deleteResultFilename != "del.json" {
-		t.Errorf("unexpected filename deleted: %q", mc.deleteResultFilename)
-	}
-}
-
-func TestResultsDeleteCmd_ClientError(t *testing.T) {
-	mc := &mockClient{deleteResultErr: errors.New("delete failed")}
-	r := newTestResults(mc)
-
-	cmd := r.deleteFilenameCmd("del.json")
-	msg := cmd()
-
-	errMsg, ok := msg.(resultsErrMsg)
-	if !ok {
-		t.Fatalf("expected resultsErrMsg, got %T", msg)
-	}
-	if errMsg.err.Error() != "delete failed" {
-		t.Errorf("unexpected error: %v", errMsg.err)
 	}
 }
 

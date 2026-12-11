@@ -1,18 +1,17 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { emptyAiAgentSignals } from '../ai-agent-detector.ts';
 import { appendApplication, readApplications } from '../applications.ts';
 import type { CliBase } from '../cli-context.ts';
 import { listingFile, readListing } from '../listing.ts';
-import { resolvePaths } from '../paths.ts';
 import { emptyPay } from '../pay.ts';
 import { CliError } from '../errors.ts';
 import { array, constantFrom, forAll, optional, record } from '../property.ts';
 import { writeRunTo } from '../runs.ts';
 import type { JobListing, ScraperOutput } from '../types.ts';
 import { appsCommand } from './apps.ts';
+import { tempCliBase } from './temp-cli-base.ts';
 
 const REF = { source: 'unstop', jobId: '4055' } as const;
 
@@ -39,16 +38,14 @@ function listing(overrides: Partial<JobListing> = {}): JobListing {
 
 /** A CLI base rooted in a fresh temp data directory, with the given runs saved. */
 async function base(runs: Record<string, JobListing[]> = {}): Promise<CliBase> {
-  const home = await mkdtemp(join(tmpdir(), 'is-dl-apps-cmd-'));
-  const env = { XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') };
-  const paths = resolvePaths(env, home, 'linux');
+  const ctx = await tempCliBase('apps-cmd');
   for (const [runId, jobs] of Object.entries(runs)) {
-    await writeRunTo(paths.runsDir, runId, {
+    await writeRunTo(ctx.paths.runsDir, runId, {
       meta: { scrapedAt: `${runId}T00:00:00.000Z` },
       jobs,
     } as unknown as ScraperOutput);
   }
-  return { paths, cwd: home, env, signal: new AbortController().signal };
+  return ctx;
 }
 
 async function stdoutOf(run: () => Promise<void>): Promise<string> {
