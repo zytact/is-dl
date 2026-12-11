@@ -94,7 +94,6 @@ describe('notes edit in $EDITOR', () => {
     process.stdin.isTTY = stdinIsTTY;
   });
 
-  /** Sets $EDITOR to a Node script that writes `draft` to the file it opens, then runs `after`. */
   async function useEditor(ctx: CliBase, draft: string, after: string): Promise<CliBase> {
     const script = join(ctx.cwd, 'editor.mjs');
     await writeFile(
@@ -134,12 +133,13 @@ describe('notes edit in $EDITOR', () => {
     );
 
     const message = await notesCommand(ctx, ['edit', '4055', '--quiet']).then(
-      () => '',
+      () => 'no error',
       (error: Error) => error.message,
     );
 
-    const [, draft] = message.match(/^No note "[^"]+" for unstop:4055\. Draft kept at (.+)\.$/)!;
-    expect(await readFile(draft!, 'utf-8')).toBe('My long draft.\n');
-    await rm(dirname(draft!), { recursive: true });
+    expect(message).toMatch(/^No note "[^"]+" for unstop:4055\. Draft kept at .+\.$/);
+    const draft = message.replace(/^.* Draft kept at (.+)\.$/, '$1');
+    expect(await readFile(draft, 'utf-8')).toBe('My long draft.\n');
+    await rm(dirname(draft), { recursive: true });
   });
 });

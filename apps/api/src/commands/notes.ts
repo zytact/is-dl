@@ -113,16 +113,15 @@ async function saveFromEditor<T>(
     const how = status === null ? 'was killed' : `exited ${status}`;
     throw new CliError('ERROR', `${editor} ${how}. Draft kept at ${file}.`);
   }
-  const saved = await readFile(file, 'utf-8')
-    .then((edited) => save(nonEmpty(edited)))
-    .catch((failure: unknown) => {
-      throw draftKept(failure, file);
-    });
+  const edited = nonEmpty(await readFile(file, 'utf-8'));
+  const saved = await save(edited).catch((failure: unknown) => {
+    throw draftKeptError(failure, file);
+  });
   await rm(dir, { recursive: true, force: true });
   return saved;
 }
 
-function draftKept(failure: unknown, file: string): CliError {
+function draftKeptError(failure: unknown, file: string): CliError {
   const kept = `Draft kept at ${file}.`;
   if (failure instanceof CliError) return new CliError(failure.code, `${failure.message} ${kept}`);
   const message = failure instanceof Error ? failure.message : String(failure);
