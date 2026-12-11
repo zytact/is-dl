@@ -16,7 +16,7 @@ fi
 mkdir -p "$(dirname "$API_LOG")"
 
 api_ready() {
-  curl -fsS --max-time 2 http://localhost:3000/api/results >/dev/null 2>&1
+  curl -fsS --max-time 10 http://localhost:3000/api/results >/dev/null 2>&1
 }
 
 stop_stale_api() {
