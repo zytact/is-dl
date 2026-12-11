@@ -5,6 +5,7 @@ Inspect the packed CLI, resolve configuration, check dependencies, and manage th
 ## Sub-features
 
 - Read help and the package version.
+- Pick the output with the global flags. `--json` prints one JSON document on stdout and nothing on stderr. Adding `--verbose` brings back progress and debug lines on stderr. `--quiet` drops the progress lines.
 - Locate, read, and write user TOML configuration.
 - Resolve flags over environment, project config, user config, and defaults; select saved search profiles.
 - Check Node, Chromium, whether the session still holds LinkedIn's `li_at` login cookie, paths, Tectonic, and pdftotext with `doctor`. With `--cdp`, `IS_DL_CDP` or the `cdp` config key, doctor checks that browser and its cookie instead of Chromium and the session file.
@@ -30,11 +31,15 @@ $D config get limit --json >"$EV/config-get.json"
 IS_DL_LIMIT=3 $D config get limit --json >"$EV/config-env.json"
 $D doctor --json >"$EV/product-doctor.json"
 $D config set limit 50 --json >"$EV/config-restore.json"
+$D search -k software --source unstop --unstop-roles software-development --limit 1 --json \
+  >"$EV/json.json" 2>"$EV/json.stderr"
+$D search -k software --source unstop --unstop-roles software-development --limit 1 --json --verbose \
+  >"$EV/json-verbose.json" 2>"$EV/json-verbose.stderr"
 ```
 
 ### Proof
 
-The version matches package.json. Config paths and the written TOML stay under the isolated config root. The stored limit is 2, and the environment override resolves to 3. Restore the default limit before later searches. Inspect every doctor check: a missing optional session or resume dependency can make product doctor fail even when the harness and Unstop work.
+The version matches package.json. `help.txt` lists `--json` as `JSON on stdout, no stderr logs unless --verbose`. `json.stderr` is empty, `json-verbose.stderr` starts with `Search configuration:` and has `[unstop]` progress lines, and both JSON files parse with `ok: true`. Config paths and the written TOML stay under the isolated config root. The stored limit is 2, and the environment override resolves to 3. Restore the default limit before later searches. Inspect every doctor check: a missing optional session or resume dependency can make product doctor fail even when the harness and Unstop work.
 
 ## Installing and updating
 

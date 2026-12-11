@@ -142,7 +142,8 @@ Every other command refuses to prompt. Without a session they exit `3` immediate
 -p, --profile <name>             Use a saved profile from config
 -o, --out <dir|->                Output directory, or "-" for stdout
 --timeout <ms>                   How long LinkedIn gets to load a page or a job (default: 30000)
---json                           JSON on stdout, logs on stderr
+--json                           JSON on stdout, no stderr logs unless --verbose
+--verbose                        Debug-level logs on stderr
 --debug                          Enable debug mode
 --no-headless                    Show browser window
 --cdp <url|port>                 Run LinkedIn in this already running browser
