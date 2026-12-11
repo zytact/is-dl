@@ -1,4 +1,5 @@
 import { summarizeAiAgentSignals } from './ai-agent-detector.ts';
+import { mapConcurrent } from './concurrent.ts';
 import { CliError } from './errors.ts';
 import { summarizePay } from './pay.ts';
 import type {
@@ -90,6 +91,54 @@ export function sourceGate(query: SearchQuery, source: JobSource): SourceGate {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** After this many listing pages fail in a row, the rest keep a null description. */
+const MAX_DESCRIPTION_FAILURES = 3;
+
+/**
+ * One description per listing, read from its own page and returned in listing
+ * order. Requests run one at a time until one succeeds, so a board that blocks
+ * every request fails once instead of `concurrency` times. A failure logs a
+ * warning and leaves that description null.
+ */
+export async function describeEach<T extends { id: string | number }>(
+  listings: readonly T[],
+  concurrency: number,
+  fetchDescription: (listing: T) => Promise<string | null>,
+  { onLog, signal }: SourceContext,
+): Promise<Array<string | null>> {
+  let failures = 0;
+  let succeeded = false;
+  let gaveUp = false;
+
+  const describe = async (listing: T): Promise<string | null> => {
+    if (gaveUp) return null;
+    checkAbort(signal);
+    try {
+      const description = await fetchDescription(listing);
+      failures = 0;
+      succeeded = true;
+      return description;
+    } catch (error) {
+      checkAbort(signal);
+      failures++;
+      onLog(`WARNING: no description for listing ${listing.id}: ${message(error)}`);
+      if (failures >= MAX_DESCRIPTION_FAILURES && !gaveUp) {
+        gaveUp = true;
+        onLog('WARNING: listing pages keep failing, so the rest get no description.');
+      }
+      return null;
+    }
+  };
+
+  const probed: Array<string | null> = [];
+  for (const listing of listings) {
+    if (succeeded || gaveUp) break;
+    probed.push(await describe(listing));
+  }
+  const rest = await mapConcurrent(listings.slice(probed.length), concurrency, describe);
+  return [...probed, ...rest];
 }
 
 /**
