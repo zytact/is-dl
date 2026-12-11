@@ -1,5 +1,7 @@
-import { stat, utimes } from 'node:fs/promises';
-import { describe, expect, test } from 'vite-plus/test';
+import { existsSync } from 'node:fs';
+import { readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test';
 import type { CliBase } from '../cli-context.ts';
 import { type Note, readJobNotes, writeNote } from '../notes.ts';
 import { notesCommand } from './notes.ts';
@@ -80,5 +82,64 @@ describe('notes edit', () => {
     await expect(notesCommand(ctx, ['edit', '4055', '--quiet', '--text', 'x'])).rejects.toThrow(
       /has 2 notes/,
     );
+  });
+});
+
+describe('notes edit in $EDITOR', () => {
+  const stdinIsTTY = process.stdin.isTTY;
+  beforeEach(() => {
+    process.stdin.isTTY = true;
+  });
+  afterEach(() => {
+    process.stdin.isTTY = stdinIsTTY;
+  });
+
+  /** Sets $EDITOR to a Node script that writes `draft` to the file it opens, then runs `after`. */
+  async function useEditor(ctx: CliBase, draft: string, after: string): Promise<CliBase> {
+    const script = join(ctx.cwd, 'editor.mjs');
+    await writeFile(
+      script,
+      [
+        "import { rmSync, writeFileSync } from 'node:fs';",
+        `writeFileSync(process.argv[2], ${JSON.stringify(draft)});`,
+        after,
+      ].join('\n'),
+    );
+    return { ...ctx, env: { ...ctx.env, VISUAL: '', EDITOR: `node "${script}"` } };
+  }
+
+  test('saves the draft and then deletes it', async () => {
+    const plain = await base();
+    const dirLog = join(plain.cwd, 'draft-dir');
+    const ctx = await useEditor(
+      plain,
+      'Edited in the editor.\n',
+      `writeFileSync(${JSON.stringify(dirLog)}, process.cwd());`,
+    );
+
+    await notesCommand(ctx, ['edit', '4055', '--quiet']);
+
+    const [note] = await readJobNotes(ctx.paths, REF);
+    expect(note!.body).toBe('Edited in the editor.\n');
+    expect(existsSync(await readFile(dirLog, 'utf-8'))).toBe(false);
+  });
+
+  test('keeps the draft and names it when the save fails', async () => {
+    const plain = await base();
+    const [note] = await readJobNotes(plain.paths, REF);
+    const ctx = await useEditor(
+      plain,
+      'My long draft.\n',
+      `rmSync(${JSON.stringify(note!.file)});`,
+    );
+
+    const message = await notesCommand(ctx, ['edit', '4055', '--quiet']).then(
+      () => '',
+      (error: Error) => error.message,
+    );
+
+    const [, draft] = message.match(/^No note "[^"]+" for unstop:4055\. Draft kept at (.+)\.$/)!;
+    expect(await readFile(draft!, 'utf-8')).toBe('My long draft.\n');
+    await rm(dirname(draft!), { recursive: true });
   });
 });
