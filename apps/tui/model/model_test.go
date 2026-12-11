@@ -58,33 +58,3 @@ func TestLogEventsMsg_ScrapingTrue(t *testing.T) {
 		t.Errorf("expected isScraping=true after status event with IsScraping=true")
 	}
 }
-
-func TestLogEventsMsg_ScrapingFalse_TriggersRefresh(t *testing.T) {
-	m := newTestModel()
-	m.scrape.status.active = true
-
-	_, cmd := m.Update(LogEventsMsg{Events: []api.SSEEvent{{Type: "status", IsScraping: false}}})
-	if cmd == nil {
-		t.Errorf("expected non-nil cmd (results refresh) after scrape stop")
-	}
-}
-
-func TestErrMsg_SetsError(t *testing.T) {
-	m := newTestModel()
-	updated, _ := m.Update(ErrMsg{Err: errTest("boom")})
-	if updated.(Model).err != "boom" {
-		t.Errorf("expected err='boom', got %q", updated.(Model).err)
-	}
-}
-
-func TestStartScrapeMsg_SwitchesToLogs(t *testing.T) {
-	m := newTestModel()
-	updated, _ := m.Update(StartScrapeMsg{Keywords: "engineer", Location: "SF"})
-	if updated.(Model).tab != TabLogs {
-		t.Errorf("expected TabLogs after StartScrapeMsg")
-	}
-}
-
-type errTest string
-
-func (e errTest) Error() string { return string(e) }

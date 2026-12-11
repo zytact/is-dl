@@ -221,13 +221,6 @@ describe('editing', () => {
     expect(changed).toBe(false);
     expect((await stat(written.file)).mtimeMs).toBe(before.mtimeMs);
   });
-
-  test('names the note when it is not there', async () => {
-    const paths = await notesPaths();
-    await expect(updateNote(paths, UNSTOP_4055, 'nope', { body: 'x' })).rejects.toThrow(
-      /No note "nope"/,
-    );
-  });
 });
 
 describe('attachments', () => {

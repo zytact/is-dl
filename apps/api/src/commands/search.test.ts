@@ -1,14 +1,12 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import type { ApplicationRecord } from '../applications.ts';
 import type { CliBase } from '../cli-context.ts';
 import { ensureDir } from '../fs.ts';
-import { resolvePaths } from '../paths.ts';
 import type { ScrapeRequest } from '../scraper.ts';
 import type { ScraperOutput } from '../types.ts';
 import { searchCommand } from './search.ts';
+import { tempCliBase } from './temp-cli-base.ts';
 
 const runScraper = vi.hoisted(() => vi.fn());
 
@@ -47,19 +45,10 @@ const applied: ApplicationRecord = {
 
 /** A CLI base rooted in a fresh temp data directory holding one application. */
 async function base(): Promise<CliBase> {
-  const home = await mkdtemp(join(tmpdir(), 'is-dl-search-'));
-  const env = {
-    XDG_CONFIG_HOME: join(home, 'config'),
-    XDG_DATA_HOME: join(home, 'data'),
-    XDG_STATE_HOME: join(home, 'state'),
-    XDG_CACHE_HOME: join(home, 'cache'),
-  } satisfies NodeJS.ProcessEnv;
-
-  const paths = resolvePaths(env, home, 'linux');
-  await ensureDir(paths.data);
-  await writeFile(paths.applicationsLog, `${JSON.stringify(applied)}\n`, 'utf-8');
-
-  return { paths, cwd: home, env, signal: new AbortController().signal };
+  const ctx = await tempCliBase('search');
+  await ensureDir(ctx.paths.data);
+  await writeFile(ctx.paths.applicationsLog, `${JSON.stringify(applied)}\n`, 'utf-8');
+  return ctx;
 }
 
 /** The query the command handed to the sources. */
