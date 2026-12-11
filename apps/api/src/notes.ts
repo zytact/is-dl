@@ -276,9 +276,9 @@ export async function updateNote(
   paths: AppPaths,
   ref: JobRef,
   id: string,
-  editOf: (current: Note) => NoteEdit | Promise<NoteEdit>,
+  makeEdit: (current: Note) => NoteEdit | Promise<NoteEdit>,
 ): Promise<NoteUpdate> {
-  const edit = await editOf(await readEditableNote(paths, ref, id));
+  const edit = await makeEdit(await readEditableNote(paths, ref, id));
   const current = await readEditableNote(paths, ref, id);
   const text = serializeNote({
     ...current,

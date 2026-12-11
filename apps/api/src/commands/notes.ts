@@ -263,10 +263,10 @@ export async function notesCommand(base: CliBase, argv: string[]): Promise<void>
         ctx.paths,
         ref,
         target.noteId,
-        async (editable) => ({
+        async (current) => ({
           title: values.title,
           url: values.url,
-          body: await editedBody(ctx, values, editable.body),
+          body: await editedBody(ctx, values, current.body),
         }),
       );
       const human = changed
