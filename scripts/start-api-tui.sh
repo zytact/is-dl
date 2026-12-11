@@ -19,17 +19,13 @@ api_ready() {
   curl -fsS --max-time 2 http://localhost:3000/api/results >/dev/null 2>&1
 }
 
-is_dl_serve() {
-  [[ " $1 " =~ [/\ ](is-dl|apps/api/src/cli\.ts)\ serve\  ]]
-}
-
 stop_stale_api() {
-  local pid command
+  local pid args
   local stale=()
   for pid in $(lsof -t -iTCP:3000 -sTCP:LISTEN); do
-    command="$(ps -o args= -p "$pid")" || continue
-    if ! is_dl_serve "$command"; then
-      echo "Port 3000 is taken by PID $pid, which is not is-dl: $command" >&2
+    args="$(ps -ww -o args= -p "$pid")" || continue
+    if [[ "$args" != "is-dl serve" ]]; then
+      echo "Port 3000 is taken by PID $pid, which is not is-dl serve: $args" >&2
       echo "Stop that process, then run this script again." >&2
       exit 1
     fi
