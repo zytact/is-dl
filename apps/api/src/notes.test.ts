@@ -126,6 +126,19 @@ describe('listing and reading', () => {
     expect(read?.createdAt).toBeNull();
   });
 
+  test('lists a note whose front matter does not parse, beside the others', async () => {
+    const paths = await notesPaths();
+    await writeNote(paths, note({ jobId: '1', title: 'Good' }));
+    const broken = await writeNote(paths, note({ jobId: '2' }));
+    await writeFile(broken.file, '---\ntitle: [unclosed\n---\n# Offer call\n', 'utf-8');
+
+    const notes = await listNotes(paths);
+    expect(notes.map((n) => [n.jobId, n.title, n.body, n.createdAt])).toEqual([
+      ['1', 'Good', note().body, '2026-09-03T10:15:00.000Z'],
+      ['2', 'Offer call', '# Offer call\n', '2026-09-03T10:15:00.000Z'],
+    ]);
+  });
+
   test('names the note when it is not there', async () => {
     const paths = await notesPaths();
     await expect(readNote(paths, UNSTOP_4055, 'nope')).rejects.toThrow(/No note "nope"/);
@@ -340,20 +353,17 @@ describe('parsing', () => {
     '%percent',
   ])('reads front matter value %j the way YAML does', (value) => {
     const yaml = `title: T\ncompany: ${value}\n`;
-    const fast = () => parseNote(UNSTOP_4055, 'x', '/tmp/x.md', `---\n${yaml}---\nBody.`).company;
+    const fast = parseNote(UNSTOP_4055, 'x', '/tmp/x.md', `---\n${yaml}---\nBody.`).company;
     const full = () => {
-      const front: unknown = parseYaml(yaml);
-      const company = isRecord(front) ? front.company : undefined;
-      return typeof company === 'string' && company.trim() ? company : null;
-    };
-    const outcome = (read: () => string | null) => {
       try {
-        return { company: read() };
+        const front: unknown = parseYaml(yaml);
+        const company = isRecord(front) ? front.company : undefined;
+        return typeof company === 'string' && company.trim() ? company : null;
       } catch {
-        return { threw: true };
+        return null;
       }
     };
-    expect(outcome(fast)).toEqual(outcome(full));
+    expect(fast).toBe(full());
   });
 });
 

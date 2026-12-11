@@ -161,8 +161,12 @@ function parsePlainFrontMatter(yaml: string): Record<string, string | null> | nu
 function parseFrontMatter(yaml: string): Record<string, unknown> {
   const plain = parsePlainFrontMatter(yaml);
   if (plain) return plain;
-  const parsed: unknown = parseYaml(yaml);
-  return isRecord(parsed) ? parsed : {};
+  try {
+    const parsed: unknown = parseYaml(yaml);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 export function parseNote(ref: JobRef, id: string, file: string, text: string): Note {
