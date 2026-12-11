@@ -16,11 +16,28 @@ fi
 mkdir -p "$(dirname "$API_LOG")"
 
 api_ready() {
-  curl -fsS http://localhost:3000/api/results >/dev/null 2>&1
+  curl -fsS --max-time 2 http://localhost:3000/api/results >/dev/null 2>&1
 }
 
-kill_port_3000() {
-  lsof -i :3000 | grep LISTEN | awk '{print $2}' | xargs -r kill -9 || true
+is_dl_serve() {
+  [[ " $1 " =~ [/\ ](is-dl|apps/api/src/cli\.ts)\ serve\  ]]
+}
+
+stop_stale_api() {
+  local pid command
+  local stale=()
+  for pid in $(lsof -t -iTCP:3000 -sTCP:LISTEN); do
+    command="$(ps -o args= -p "$pid")" || continue
+    if ! is_dl_serve "$command"; then
+      echo "Port 3000 is taken by PID $pid, which is not is-dl: $command" >&2
+      echo "Stop that process, then run this script again." >&2
+      exit 1
+    fi
+    stale+=("$pid")
+  done
+  if ((${#stale[@]})); then
+    kill -9 "${stale[@]}" 2>/dev/null || true
+  fi
 }
 
 start_api() {
@@ -28,7 +45,7 @@ start_api() {
     return
   fi
 
-  kill_port_3000
+  stop_stale_api
   : >"$API_LOG"
 
   setsid bash -c 'cd "$1" && exec vp run "$2:api"' bash "$ROOT" "$MODE" >>"$API_LOG" 2>&1 &
