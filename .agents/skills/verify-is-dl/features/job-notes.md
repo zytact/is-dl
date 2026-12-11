@@ -39,7 +39,7 @@ $D notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --url ' ' --json >"$EV
 VISUAL='' EDITOR='sed -i s/first/next/' $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-editor.json"
 $D notes show "$JOB_ID" --source unstop --note "$NOTE_ID" --json >"$EV/note-after.json"
 NOTE_FILE="$(node -e 'const v=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(v.notes[0].file)' "$EV/note-after.json")"
-VISUAL='' EDITOR="printf 'draft to keep\n' > note.md && rm '$NOTE_FILE' && true" $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" >"$EV/note-failed-save.txt"
+VISUAL='' EDITOR="printf 'draft to keep\n' > note.md && rm '$NOTE_FILE' && true" $D --tty notes edit "$JOB_ID" --source unstop --note "$NOTE_ID" --quiet >"$EV/note-failed-save.txt"
 echo "exit $?" >>"$EV/note-failed-save.txt"
 ```
 
@@ -49,7 +49,7 @@ echo "exit $?" >>"$EV/note-failed-save.txt"
 
 The title edit keeps the body and file path. Repeating the original body returns `changed: false`. The first blank `--url` returns `changed: true` and `url: null`, the second returns `changed: false`, and `notes show` agrees with both. The TTY editor changes `first` to `next`, and the final note retains its id, path, creation date, and updated title.
 
-The last edit runs last because it deletes the note while the editor is open. `note-failed-save.txt` reads `No note "<noteId>" for unstop:<jobId>. Draft kept at <file>.` and `exit 1`, and that file still holds `draft to keep`. Delete the draft's `is-dl-note-*` directory afterwards.
+This edit runs last because it deletes the note while the editor is open. `note-failed-save.txt` contains `No note "<noteId>" for unstop:<jobId>. Draft kept at <file>.` and `exit 1`, and the named draft file still holds `draft to keep`. Delete the draft's `is-dl-note-*` directory afterwards.
 
 ## Gotchas
 

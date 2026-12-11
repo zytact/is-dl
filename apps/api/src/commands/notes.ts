@@ -101,8 +101,8 @@ async function saveFromEditor<T>(
     stdio: 'inherit',
     shell: true,
   });
-  // The draft is deleted only once it is safely back in the note. Any failure before that
-  // would otherwise take the text with it, so the error names the file.
+  // The draft is deleted only once it is safely back in the note. A failed editor run or
+  // save would otherwise take the text with it, so the error names the file.
   if (error) {
     throw new CliError(
       'ERROR',
