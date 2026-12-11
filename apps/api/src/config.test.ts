@@ -232,15 +232,18 @@ const resumeFallback = join('/', 'config', 'is-dl', 'resume');
 
 describe('resume dir resolution', () => {
   test('flag beats env beats config', async () => {
-    await writeUser('[resume]\ndir = "/from/config"\n');
+    const fromConfig = join(root, 'from-config');
+    const fromEnv = join(root, 'from-env');
+    const fromFlag = join(root, 'from-flag');
+    await writeUser(`[resume]\ndir = ${JSON.stringify(fromConfig)}\n`);
     const config = await loadConfig({ cwd: projectDir, userConfigFile });
 
     const base = { config, cwd: projectDir, fallback: resumeFallback };
-    expect(resolveResumeDir({ ...base, env: {} })).toBe('/from/config');
-    expect(resolveResumeDir({ ...base, env: { IS_DL_RESUME_DIR: '/from/env' } })).toBe('/from/env');
-    expect(
-      resolveResumeDir({ ...base, env: { IS_DL_RESUME_DIR: '/from/env' }, flag: '/from/flag' }),
-    ).toBe('/from/flag');
+    expect(resolveResumeDir({ ...base, env: {} })).toBe(fromConfig);
+    expect(resolveResumeDir({ ...base, env: { IS_DL_RESUME_DIR: fromEnv } })).toBe(fromEnv);
+    expect(resolveResumeDir({ ...base, env: { IS_DL_RESUME_DIR: fromEnv }, flag: fromFlag })).toBe(
+      fromFlag,
+    );
   });
 
   test('an unset resume dir means the config resume dir, not the cwd', async () => {

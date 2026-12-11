@@ -26,8 +26,7 @@ jobs:
       - run: vp run test
       - run: vp run build
 
-  # install.ps1 runs only on Windows, so its tests need a Windows runner.
-  windows-install:
+  windows-test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,4 +35,4 @@ jobs:
           node-version: '24'
           cache: true
       - run: vp install
-      - run: vp test run apps/api/src/install.test.ts
+      - run: vp test run
