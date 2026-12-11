@@ -29,7 +29,7 @@
     "build:web": "vp run --filter @repo/web build",
     "build:tui": "vp run --filter @repo/tui build",
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json && vp run -r typecheck",
-    "prepare": "vp config",
+    "prepare": "vp config --no-agent",
     "prepack": "vp pack"
   },
   "dependencies": {
