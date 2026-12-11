@@ -7,7 +7,6 @@ function listing(overrides: Partial<WfListing> = {}): WfListing {
     id: '4970038',
     slug: 'software-engineer',
     title: 'Software Engineer',
-    description: 'Comfort working full-time on-site in Gurugram.',
     jobType: 'full-time',
     liveStartAt: Date.parse('2026-11-01T00:00:00Z') / 1000,
     locationNames: ['Gurgaon'],
@@ -46,9 +45,10 @@ describe('compensation', () => {
 
 describe('toJobListing', () => {
   const now = new Date('2026-11-09T12:00:00Z');
+  const description = 'Comfort working full-time on-site in Gurugram.';
 
   test('maps the listing onto the shared shape', () => {
-    expect(toJobListing(listing(), now)).toMatchObject({
+    expect(toJobListing(listing(), description, now)).toMatchObject({
       source: 'wellfound',
       jobId: '4970038',
       jobUrl: 'https://wellfound.com/jobs/4970038-software-engineer',
@@ -58,6 +58,7 @@ describe('toJobListing', () => {
       postedAtText: '8 days ago',
       postedAtIso: '2026-11-01T00:00:00.000Z',
       jobType: 'Full-time',
+      descriptionText: description,
       requirementsText:
         'Experience: 1+ years\nEquity: No equity\nCompany: Visual programming for AEC',
       pay: {
@@ -72,6 +73,7 @@ describe('toJobListing', () => {
   test('a remote listing names where it hires from, and an office claim is a conflict', () => {
     const job = toJobListing(
       listing({ remote: true, acceptedRemoteLocationNames: ['India', 'Europe'] }),
+      description,
       now,
     );
     expect(job.locationText).toBe('Gurgaon / Remote (India; Europe)');
@@ -79,12 +81,13 @@ describe('toJobListing', () => {
   });
 
   test('a yearly rupee figure under the monthly token ceiling is a token', () => {
-    expect(toJobListing(listing({ compensation: '₹50k – ₹1L' }), now).pay.kind).toBe('token');
+    expect(toJobListing(listing({ compensation: '₹50k – ₹1L' }), null, now).pay.kind).toBe('token');
   });
 
   test('without a salary, pay comes from the description', () => {
     const pay = toJobListing(
-      listing({ compensation: 'No equity', description: 'This is an unpaid internship.' }),
+      listing({ compensation: 'No equity' }),
+      'This is an unpaid internship.',
       now,
     ).pay;
     expect(pay.kind).toBe('unpaid');

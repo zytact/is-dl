@@ -1,13 +1,15 @@
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 import type { JobListing, SearchQuery, WellfoundOptions } from '../types.ts';
 import type { WfListing, WfPage } from './api.ts';
 import { MAX_PAGES, placeFor, wellfoundSource } from './source.ts';
 
 const fetchSearchPage = vi.hoisted(() => vi.fn());
+const fetchDescription = vi.hoisted(() => vi.fn());
 
 vi.mock('./api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api.ts')>()),
   fetchSearchPage,
+  fetchDescription,
 }));
 
 function listing(id: number, overrides: Partial<WfListing> = {}): WfListing {
@@ -15,7 +17,6 @@ function listing(id: number, overrides: Partial<WfListing> = {}): WfListing {
     id: String(id),
     slug: 'software-engineer',
     title: 'Software Engineer',
-    description: null,
     jobType: 'full-time',
     liveStartAt: null,
     locationNames: ['Bengaluru'],
@@ -58,9 +59,14 @@ async function run(
   return { jobs: await pending, logs };
 }
 
+beforeEach(() => {
+  fetchDescription.mockResolvedValue(null);
+});
+
 afterEach(() => {
   vi.useRealTimers();
   fetchSearchPage.mockReset();
+  fetchDescription.mockReset();
 });
 
 describe('wellfound source', () => {
@@ -137,6 +143,21 @@ describe('wellfound source', () => {
     expect(jobs.map((job) => job.jobId)).toEqual(['3']);
     expect(logs).toContain('Skipped 1 already seen or applied to.');
     expect(logs).toContain('Skipped 1 from blocked companies: Mill.');
+  });
+
+  test('each job carries the description from its own page, and a failed page leaves it null', async () => {
+    fetchSearchPage.mockResolvedValue(pageOf([listing(1), listing(2), listing(3)]));
+    fetchDescription.mockImplementation(async ({ id }: WfListing) => {
+      if (id === '2') throw new Error('Wellfound returned 500 Internal Server Error');
+      return `About ${id}.`;
+    });
+
+    const { jobs, logs } = await run();
+
+    expect(jobs.map((job) => job.descriptionText)).toEqual(['About 1.', null, 'About 3.']);
+    expect(logs).toContain(
+      'WARNING: no description for listing 2: Wellfound returned 500 Internal Server Error',
+    );
   });
 
   test('a page that fails fails the source', async () => {

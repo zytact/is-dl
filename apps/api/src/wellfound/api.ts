@@ -1,4 +1,5 @@
 import { CliError } from '../errors.ts';
+import { htmlToText } from '../html.ts';
 import { boardFormatError, finiteNumber, isRecord, text } from '../parse.ts';
 
 export const WF_ORIGIN = 'https://wellfound.com';
@@ -8,7 +9,6 @@ export interface WfListing {
   id: string;
   slug: string;
   title: string | null;
-  description: string | null;
   /** Lowercase, as in "full-time" or "internship". */
   jobType: string | null;
   /** Unix seconds. */
@@ -46,6 +46,10 @@ export function searchPageUrl(role: string, place: Place, page: number): string 
   return `${WF_ORIGIN}${path}${page > 1 ? `?page=${page}` : ''}`;
 }
 
+export function jobPageUrl(listing: Pick<WfListing, 'id' | 'slug'>): string {
+  return `${WF_ORIGIN}/jobs/${listing.id}-${listing.slug}`;
+}
+
 function formatError(url: string, missing: string) {
   return boardFormatError('Wellfound', url, missing);
 }
@@ -55,6 +59,12 @@ function blockedError(url: string, reason: string): CliError {
     'ERROR',
     `Wellfound blocked the request for ${url} (${reason}). Its Cloudflare check now guards the search pages, so try again later.`,
   );
+}
+
+function throwIfChallenge(html: string, url: string): void {
+  if (/challenge-platform|<title>Just a moment/i.test(html)) {
+    throw blockedError(url, 'a Cloudflare challenge page');
+  }
 }
 
 function texts(value: unknown): string[] {
@@ -82,7 +92,6 @@ function readListing(
     id,
     slug,
     title: text(value.title),
-    description: text(value.description),
     jobType: text(value.jobType),
     liveStartAt: finiteNumber(value.liveStartAt),
     locationNames: texts(value.locationNames),
@@ -105,9 +114,7 @@ function readListing(
 export function parseSearchPage(html: string, url: string): WfPage {
   const script = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (script === undefined) {
-    if (/challenge-platform|<title>Just a moment/i.test(html)) {
-      throw blockedError(url, 'a Cloudflare challenge page');
-    }
+    throwIfChallenge(html, url);
     throw formatError(url, '"__NEXT_DATA__" script');
   }
 
@@ -146,22 +153,48 @@ export function parseSearchPage(html: string, url: string): WfPage {
   return { listings, pageCount: finiteNumber(results.pageCount) ?? 1 };
 }
 
+function readJsonLd(script: string): unknown {
+  try {
+    return JSON.parse(script);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search pages carry no description, so it comes from the job's own page,
+ * which publishes it as HTML in a schema.org `JobPosting`.
+ */
+export function parseJobPage(html: string, url: string): string | null {
+  const posting = [
+    ...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g),
+  ]
+    .map(([, script = '']) => readJsonLd(script))
+    .find((data) => isRecord(data) && data['@type'] === 'JobPosting');
+  if (!isRecord(posting)) {
+    throwIfChallenge(html, url);
+    throw formatError(url, '"JobPosting" data');
+  }
+  const description = text(posting.description);
+  return description && (htmlToText(description) || null);
+}
+
 /**
  * Redirects are refused: Wellfound answers an unknown role or location with a
  * 303 to a broader page, which would quietly search the wrong thing.
  */
-async function fetchHtml(url: string, signal?: AbortSignal): Promise<string> {
+async function fetchHtml(
+  url: string,
+  redirectError: (target: string) => Error,
+  signal?: AbortSignal,
+): Promise<string> {
   const response = await fetch(url, {
     headers: { accept: 'text/html' },
     redirect: 'manual',
     signal,
   });
   if (response.status >= 300 && response.status < 400) {
-    const target = response.headers.get('location') ?? 'nowhere';
-    throw new CliError(
-      'USAGE',
-      `Wellfound has no page at ${url}, it redirects to ${target}. Check the role and location slugs, such as software-engineer and india.`,
-    );
+    throw redirectError(response.headers.get('location') ?? 'nowhere');
   }
   if (response.headers.get('cf-mitigated') || [403, 429].includes(response.status)) {
     throw blockedError(url, `HTTP ${response.status}`);
@@ -179,5 +212,20 @@ export async function fetchSearchPage(
   signal?: AbortSignal,
 ): Promise<WfPage> {
   const url = searchPageUrl(role, place, page);
-  return parseSearchPage(await fetchHtml(url, signal), url);
+  const redirectError = (target: string) =>
+    new CliError(
+      'USAGE',
+      `Wellfound has no page at ${url}, it redirects to ${target}. Check the role and location slugs, such as software-engineer and india.`,
+    );
+  return parseSearchPage(await fetchHtml(url, redirectError, signal), url);
+}
+
+export async function fetchDescription(
+  listing: WfListing,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const url = jobPageUrl(listing);
+  const redirectError = (target: string) =>
+    new Error(`Wellfound redirects ${url} to ${target} instead of showing the job`);
+  return parseJobPage(await fetchHtml(url, redirectError, signal), url);
 }

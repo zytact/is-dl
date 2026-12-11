@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
-import { fetchSearchPage, parseSearchPage, searchPageUrl } from './api.ts';
+import { fetchSearchPage, parseJobPage, parseSearchPage, searchPageUrl } from './api.ts';
 
 const URL = 'https://wellfound.com/role/l/software-engineer/india';
 
@@ -95,6 +95,41 @@ describe('search page', () => {
     );
     expect(searchPageUrl('designer', { kind: 'everywhere' }, 1)).toBe(
       'https://wellfound.com/role/designer',
+    );
+  });
+});
+
+describe('job page', () => {
+  const JOB_URL = 'https://wellfound.com/jobs/1-software-engineer';
+
+  function jobPage(...data: unknown[]): string {
+    const scripts = data.map(
+      (entry) => `<script type="application/ld+json">${JSON.stringify(entry)}</script>`,
+    );
+    return `<html><head>${scripts.join('')}</head></html>`;
+  }
+
+  test('reads the JobPosting description as text', () => {
+    const html = jobPage(
+      { '@type': 'BreadcrumbList' },
+      {
+        '@type': 'JobPosting',
+        description: '<p><strong>About us</strong></p>\n<ul><li>Ship &amp; learn</li></ul>',
+      },
+    );
+    expect(parseJobPage(html, JOB_URL)).toBe('About us\n\n- Ship & learn');
+  });
+
+  test('a posting with no description has none', () => {
+    expect(parseJobPage(jobPage({ '@type': 'JobPosting' }), JOB_URL)).toBeNull();
+  });
+
+  test('a page with no JobPosting is a format change, and a challenge is a block', () => {
+    expect(() => parseJobPage('<html></html>', JOB_URL)).toThrow(
+      `Wellfound's page at ${JOB_URL} has no "JobPosting" data.`,
+    );
+    expect(() => parseJobPage('<title>Just a moment...</title>', JOB_URL)).toThrow(
+      'Wellfound blocked the request',
     );
   });
 });
