@@ -170,13 +170,15 @@ export function parseJobPage(html: string, url: string): string | null {
     ...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g),
   ]
     .map(([, script = '']) => readJsonLd(script))
-    .find((data) => isRecord(data) && data['@type'] === 'JobPosting');
-  if (!isRecord(posting)) {
+    .find(
+      (data): data is Record<string, unknown> => isRecord(data) && data['@type'] === 'JobPosting',
+    );
+  if (posting === undefined) {
     throwIfChallenge(html, url);
     throw formatError(url, '"JobPosting" data');
   }
   const description = text(posting.description);
-  return description && (htmlToText(description) || null);
+  return description ? htmlToText(description) || null : null;
 }
 
 /**

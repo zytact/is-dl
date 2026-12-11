@@ -72,13 +72,12 @@ async function scrape(
     candidates.push(posting);
   }
 
-  const descriptions = await describeEach(
+  const kept = await describeEach(
     candidates,
     DESCRIPTION_CONCURRENCY,
-    (posting) => fetchDescription(posting, ctx.signal),
+    { fetchDescription, toJobListing },
     ctx,
   );
-  const kept = candidates.map((posting, i) => toJobListing(posting, descriptions[i] ?? null));
 
   onLog(`Kept ${kept.length} of ${postings.size} listings.`);
   gate.report(onLog);

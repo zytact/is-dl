@@ -124,10 +124,13 @@ describe('job page', () => {
     expect(parseJobPage(jobPage({ '@type': 'JobPosting' }), JOB_URL)).toBeNull();
   });
 
-  test('a page with no JobPosting is a format change, and a challenge is a block', () => {
-    expect(() => parseJobPage('<html></html>', JOB_URL)).toThrow(
+  test('a page with no JobPosting is a format change', () => {
+    expect(() => parseJobPage(jobPage({ '@type': 'BreadcrumbList' }), JOB_URL)).toThrow(
       `Wellfound's page at ${JOB_URL} has no "JobPosting" data.`,
     );
+  });
+
+  test('a challenge page with no JobPosting is a block', () => {
     expect(() => parseJobPage('<title>Just a moment...</title>', JOB_URL)).toThrow(
       'Wellfound blocked the request',
     );

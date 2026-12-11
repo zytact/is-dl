@@ -97,29 +97,32 @@ function message(error: unknown): string {
 const MAX_DESCRIPTION_FAILURES = 3;
 
 /**
- * One description per listing, read from its own page and returned in listing
- * order. Requests run one at a time until one succeeds, so a board that blocks
- * every request fails once instead of `concurrency` times. A failure logs a
- * warning and leaves that description null.
+ * Builds each job with the description read from its listing's own page, in
+ * listing order. Requests run one at a time until one succeeds, so a board
+ * that blocks every request fails once instead of `concurrency` times. A
+ * failure logs a warning and leaves that description null.
  */
 export async function describeEach<T extends { id: string | number }>(
   listings: readonly T[],
   concurrency: number,
-  fetchDescription: (listing: T) => Promise<string | null>,
+  board: {
+    fetchDescription: (listing: T, signal?: AbortSignal) => Promise<string | null>;
+    toJobListing: (listing: T, description: string | null) => JobListing;
+  },
   { onLog, signal }: SourceContext,
-): Promise<Array<string | null>> {
+): Promise<JobListing[]> {
   let failures = 0;
   let succeeded = false;
   let gaveUp = false;
 
-  const describe = async (listing: T): Promise<string | null> => {
-    if (gaveUp) return null;
+  const describe = async (listing: T): Promise<JobListing> => {
+    if (gaveUp) return board.toJobListing(listing, null);
     checkAbort(signal);
     try {
-      const description = await fetchDescription(listing);
+      const description = await board.fetchDescription(listing, signal);
       failures = 0;
       succeeded = true;
-      return description;
+      return board.toJobListing(listing, description);
     } catch (error) {
       checkAbort(signal);
       failures++;
@@ -128,11 +131,11 @@ export async function describeEach<T extends { id: string | number }>(
         gaveUp = true;
         onLog('WARNING: listing pages keep failing, so the rest get no description.');
       }
-      return null;
+      return board.toJobListing(listing, null);
     }
   };
 
-  const probed: Array<string | null> = [];
+  const probed: JobListing[] = [];
   for (const listing of listings) {
     if (succeeded || gaveUp) break;
     probed.push(await describe(listing));
