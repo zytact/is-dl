@@ -158,19 +158,36 @@ function parsePlainFrontMatter(yaml: string): Record<string, string | null> | nu
   return front;
 }
 
-function parseFrontMatter(yaml: string): Record<string, unknown> {
-  const plain = parsePlainFrontMatter(yaml);
-  if (plain) return plain;
-  const parsed: unknown = parseYaml(yaml);
-  return isRecord(parsed) ? parsed : {};
+type FrontMatter = Record<string, unknown> | 'unreadable';
+
+interface NoteParts {
+  front: FrontMatter;
+  body: string;
 }
 
-export function parseNote(ref: JobRef, id: string, file: string, text: string): Note {
+function parseFrontMatter(yaml: string): FrontMatter {
+  const plain = parsePlainFrontMatter(yaml);
+  if (plain) return plain;
+  try {
+    const parsed: unknown = parseYaml(yaml);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return 'unreadable';
+  }
+}
+
+function splitNote(text: string): NoteParts {
   const match = FRONT_MATTER.exec(text);
-  const body = match ? text.slice(match[0].length) : text;
-  const front = match
-    ? parseFrontMatter(match[0].replace(/^---\r?\n/, '').replace(/---\r?\n$/, ''))
-    : {};
+  if (!match) return { front: {}, body: text };
+  return {
+    front: parseFrontMatter(match[0].replace(/^---\r?\n/, '').replace(/---\r?\n$/, '')),
+    body: text.slice(match[0].length),
+  };
+}
+
+function noteFromParts(ref: JobRef, id: string, file: string, parts: NoteParts): Note {
+  const { body } = parts;
+  const front = parts.front === 'unreadable' ? {} : parts.front;
   return {
     ...ref,
     noteId: id,
@@ -182,6 +199,10 @@ export function parseNote(ref: JobRef, id: string, file: string, text: string): 
     file,
     body,
   };
+}
+
+export function parseNote(ref: JobRef, id: string, file: string, text: string): Note {
+  return noteFromParts(ref, id, file, splitNote(text));
 }
 
 export function noteMeta(note: Note): NoteMeta {
@@ -220,12 +241,29 @@ export async function writeNote(paths: AppPaths, note: NewNote): Promise<Note> {
   return { ...note, noteId: name.slice(0, -3), file };
 }
 
-export async function readNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
+function existingNoteFile(paths: AppPaths, ref: JobRef, id: string): string {
   const file = noteFile(paths, ref, id);
   if (!existsSync(file)) {
     throw new CliError('ERROR', `No note "${id}" for ${ref.source}:${ref.jobId}.`);
   }
+  return file;
+}
+
+export async function readNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
+  const file = existingNoteFile(paths, ref, id);
   return parseNote(ref, id, file, await readFile(file, 'utf-8'));
+}
+
+export async function readEditableNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
+  const file = existingNoteFile(paths, ref, id);
+  const parts = splitNote(await readFile(file, 'utf-8'));
+  if (parts.front === 'unreadable') {
+    throw new CliError(
+      'ERROR',
+      `The front matter in ${file} is not valid YAML. Fix it by hand, then edit again.`,
+    );
+  }
+  return noteFromParts(ref, id, file, parts);
 }
 
 /**
@@ -240,7 +278,7 @@ export async function updateNote(
   id: string,
   edit: NoteEdit,
 ): Promise<NoteUpdate> {
-  const current = await readNote(paths, ref, id);
+  const current = await readEditableNote(paths, ref, id);
   const text = serializeNote({
     ...current,
     title: edit.title ?? current.title,
@@ -305,10 +343,7 @@ export function notedSources(paths: AppPaths, jobId: string): JobSource[] {
 }
 
 export async function removeNote(paths: AppPaths, ref: JobRef, id: string): Promise<string> {
-  const file = noteFile(paths, ref, id);
-  if (!existsSync(file)) {
-    throw new CliError('ERROR', `No note "${id}" for ${ref.source}:${ref.jobId}.`);
-  }
+  const file = existingNoteFile(paths, ref, id);
   await unlink(file);
   return file;
 }

@@ -15,6 +15,7 @@ import {
   type Note,
   noteMeta,
   notedSources,
+  readEditableNote,
   readJobNotes,
   readNote,
   removeAttachment,
@@ -157,9 +158,9 @@ async function resolveSource(
 
 /** Which note to edit. A job with one note needs no --note; more than one does. */
 async function resolveNote(ctx: Ctx, ref: JobRef, id: string | undefined): Promise<Note> {
-  if (id) return readNote(ctx.paths, ref, id);
+  if (id) return readEditableNote(ctx.paths, ref, id);
   const notes = await readJobNotes(ctx.paths, ref);
-  if (notes.length === 1) return notes[0]!;
+  if (notes.length === 1) return readEditableNote(ctx.paths, ref, notes[0]!.noteId);
   if (!notes.length) {
     throw new CliError('ERROR', `No notes for ${ref.source}:${ref.jobId}.`);
   }

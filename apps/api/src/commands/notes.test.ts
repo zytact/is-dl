@@ -142,4 +142,19 @@ describe('notes edit in $EDITOR', () => {
     expect(await readFile(draft, 'utf-8')).toBe('My long draft.\n');
     await rm(dirname(draft), { recursive: true });
   });
+
+  test('refuses a note whose front matter does not parse before opening the editor', async () => {
+    const plain = await base();
+    const [note] = await readJobNotes(plain.paths, REF);
+    const broken = '---\ntitle: [unclosed\n---\nBody.\n';
+    await writeFile(note!.file, broken, 'utf-8');
+    const opened = join(plain.cwd, 'editor-opened');
+    const ctx = await useEditor(plain, 'Draft.\n', `writeFileSync(${JSON.stringify(opened)}, '');`);
+
+    await expect(notesCommand(ctx, ['edit', '4055', '--quiet'])).rejects.toThrow(
+      `The front matter in ${note!.file} is not valid YAML`,
+    );
+    expect(existsSync(opened)).toBe(false);
+    expect(await readFile(note!.file, 'utf-8')).toBe(broken);
+  });
 });
