@@ -276,7 +276,7 @@ export async function updateNote(
   paths: AppPaths,
   ref: JobRef,
   id: string,
-  makeEdit: (current: Note) => NoteEdit | Promise<NoteEdit>,
+  makeEdit: (before: Note) => NoteEdit | Promise<NoteEdit>,
 ): Promise<NoteUpdate> {
   const edit = await makeEdit(await readEditableNote(paths, ref, id));
   const current = await readEditableNote(paths, ref, id);
