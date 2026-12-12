@@ -61,6 +61,49 @@ kill "$relay"; wait "$relay"
 
 The first capture shows the SCRAPE form. RESULTS displays a run also returned by `/api/results`. Enter opens its jobs, and the next Enter shows job detail with source, pay, URL, and position metadata, and `Apply URL` on a Y Combinator job. `l` moves the detail to the next job, and `b` returns to the run with that job selected and described, so `tui-run-detail-after-back.txt` shows the `Job URL` from `tui-job-detail-next.txt`. A TUI-originated search also shows its keywords in LOGS and writes the run file. After the relay restart, `SCRAPE FINISHED` appears as many times as before it, once per search the API holds.
 
+## Launching with `vp run start:tui`
+
+`vp run start:tui` and `vp run dev:tui` run `scripts/start-api-tui.sh`, the way a developer opens the TUI. It is the one path that uses port 3000 instead of the session's ports. It reuses an API that answers `/api/results` within 10 seconds. Otherwise it looks at whatever listens on port 3000. It kills a listener whose command line is exactly `is-dl serve`, which the serve command sets as its process title, then starts its own API and the TUI: the built binary for `start:tui`, `go run` for `dev:tui`. Any other listener makes it exit 1, naming that PID and command line, and leaves it running. Quitting the TUI stops the API the script started.
+
+It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui` exists. The recipe checks the port, signals only the processes it started, and passes the session's `XDG_*` roots into tmux, because a tmux server that is already running ignores the caller's environment:
+
+```bash
+. ./.local/verify-is-dl/session.env
+[ -z "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" ] || { echo "Free port 3000 first." >&2; false; }
+xdg=(-e "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" -e "XDG_DATA_HOME=$XDG_DATA_HOME"
+  -e "XDG_STATE_HOME=$XDG_STATE_HOME" -e "XDG_CACHE_HOME=$XDG_CACHE_HOME")
+
+python3 -m http.server 3000 --bind 127.0.0.1 & other=$!
+sleep 1
+status=0
+vp run start:tui >"$EV/start-tui-foreign.txt" 2>&1 || status=$?
+echo "exit $status" >>"$EV/start-tui-foreign.txt"
+curl -sS -o /dev/null -w 'python server: %{http_code}\n' localhost:3000/ >>"$EV/start-tui-foreign.txt"
+kill "$other"
+
+IS_DL_SERVE_PORT=3000 node_modules/.bin/tsx apps/api/src/cli.ts serve >/dev/null 2>&1 & tsx=$!
+for _ in {1..60}; do
+  stale=$(pgrep -P "$tsx") && lsof -a -p "$stale" -iTCP:3000 -sTCP:LISTEN >/dev/null && break
+  sleep 0.5
+done
+kill -STOP "$stale"
+tmux new-session -d -s start-tui -x 120 -y 40 "${xdg[@]}" "vp run start:tui"
+for _ in {1..60}; do
+  tmux capture-pane -p -t start-tui | grep -q '1: SCRAPE' && break
+  sleep 0.5
+done
+tmux capture-pane -p -t start-tui >"$EV/start-tui-stale.txt"
+ps -o pid=,args= -p "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" >>"$EV/start-tui-stale.txt"
+tmux send-keys -t start-tui q
+sleep 3
+lsof -iTCP:3000 -sTCP:LISTEN >>"$EV/start-tui-stale.txt" || echo "port 3000 free" >>"$EV/start-tui-stale.txt"
+kill "$tsx" 2>/dev/null || true
+```
+
+### Proof
+
+`start-tui-foreign.txt` shows `Port 3000 is taken by PID <pid>, which is not is-dl serve: python3 -m http.server ...`, `exit 1`, and `python server: 200`. `start-tui-stale.txt` shows the SCRAPE tab, a new `is-dl serve` PID that is not `$stale`, and `port 3000 free` after `q`.
+
 ## Gotchas
 
 - `tui.sh send` types literal text. `tui.sh key` sends one tmux key such as `Tab`, `BTab`, `Space`, or `Enter`.
