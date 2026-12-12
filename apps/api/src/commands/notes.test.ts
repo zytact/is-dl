@@ -1,26 +1,18 @@
-import { mkdtemp, stat, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, test } from 'vite-plus/test';
+import { existsSync } from 'node:fs';
+import { readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test';
 import type { CliBase } from '../cli-context.ts';
 import { type Note, readJobNotes, writeNote } from '../notes.ts';
-import { resolvePaths } from '../paths.ts';
 import { notesCommand } from './notes.ts';
+import { tempCliBase } from './temp-cli-base.ts';
 
 const REF = { source: 'unstop', jobId: '4055' } as const;
 
 /** A CLI base rooted in a fresh temp data directory holding one note. */
 async function base(): Promise<CliBase> {
-  const home = await mkdtemp(join(tmpdir(), 'is-dl-notes-cmd-'));
-  const env = {
-    XDG_CONFIG_HOME: join(home, 'config'),
-    XDG_DATA_HOME: join(home, 'data'),
-    XDG_STATE_HOME: join(home, 'state'),
-    XDG_CACHE_HOME: join(home, 'cache'),
-  } satisfies NodeJS.ProcessEnv;
-
-  const paths = resolvePaths(env, home, 'linux');
-  await writeNote(paths, {
+  const ctx = await tempCliBase('notes-cmd');
+  await writeNote(ctx.paths, {
     ...REF,
     title: 'Comp and process',
     url: 'https://ex.com/doc',
@@ -29,7 +21,7 @@ async function base(): Promise<CliBase> {
     createdAt: '2026-09-03T10:15:00.000Z',
     body: 'Stipend is 40k a month.\n',
   });
-  return { paths, cwd: home, env, signal: new AbortController().signal };
+  return ctx;
 }
 
 async function edit(argv: string[]): Promise<Note> {
@@ -90,5 +82,79 @@ describe('notes edit', () => {
     await expect(notesCommand(ctx, ['edit', '4055', '--quiet', '--text', 'x'])).rejects.toThrow(
       /has 2 notes/,
     );
+  });
+});
+
+describe('notes edit in $EDITOR', () => {
+  const stdinIsTTY = process.stdin.isTTY;
+  beforeEach(() => {
+    process.stdin.isTTY = true;
+  });
+  afterEach(() => {
+    process.stdin.isTTY = stdinIsTTY;
+  });
+
+  async function useEditor(ctx: CliBase, draft: string, after: string): Promise<CliBase> {
+    const script = join(ctx.cwd, 'editor.mjs');
+    await writeFile(
+      script,
+      [
+        "import { rmSync, writeFileSync } from 'node:fs';",
+        `writeFileSync(process.argv[2], ${JSON.stringify(draft)});`,
+        after,
+      ].join('\n'),
+    );
+    return { ...ctx, env: { ...ctx.env, VISUAL: '', EDITOR: `node "${script}"` } };
+  }
+
+  test('saves the draft and then deletes it', async () => {
+    const plain = await base();
+    const dirLog = join(plain.cwd, 'draft-dir');
+    const ctx = await useEditor(
+      plain,
+      'Edited in the editor.\n',
+      `writeFileSync(${JSON.stringify(dirLog)}, process.cwd());`,
+    );
+
+    await notesCommand(ctx, ['edit', '4055', '--quiet']);
+
+    const [note] = await readJobNotes(ctx.paths, REF);
+    expect(note!.body).toBe('Edited in the editor.\n');
+    expect(existsSync(await readFile(dirLog, 'utf-8'))).toBe(false);
+  });
+
+  test('keeps the draft and names it when the save fails', async () => {
+    const plain = await base();
+    const [note] = await readJobNotes(plain.paths, REF);
+    const ctx = await useEditor(
+      plain,
+      'My long draft.\n',
+      `rmSync(${JSON.stringify(note!.file)});`,
+    );
+
+    const message = await notesCommand(ctx, ['edit', '4055', '--quiet']).then(
+      () => 'no error',
+      (error: Error) => error.message,
+    );
+
+    expect(message).toMatch(/^No note "[^"]+" for unstop:4055\. Draft kept at .+\.$/);
+    const draft = message.replace(/^.* Draft kept at (.+)\.$/, '$1');
+    expect(await readFile(draft, 'utf-8')).toBe('My long draft.\n');
+    await rm(dirname(draft), { recursive: true });
+  });
+
+  test('refuses a note whose front matter does not parse before opening the editor', async () => {
+    const plain = await base();
+    const [note] = await readJobNotes(plain.paths, REF);
+    const broken = '---\ntitle: [unclosed\n---\nBody.\n';
+    await writeFile(note!.file, broken, 'utf-8');
+    const opened = join(plain.cwd, 'editor-opened');
+    const ctx = await useEditor(plain, 'Draft.\n', `writeFileSync(${JSON.stringify(opened)}, '');`);
+
+    await expect(notesCommand(ctx, ['edit', '4055', '--quiet'])).rejects.toThrow(
+      `The front matter in ${note!.file} is not valid YAML`,
+    );
+    expect(existsSync(opened)).toBe(false);
+    expect(await readFile(note!.file, 'utf-8')).toBe(broken);
   });
 });

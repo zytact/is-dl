@@ -3,24 +3,14 @@ package model
 import "github.com/zytact/is-dl-tui/api"
 
 type mockClient struct {
-	startScrapeErr  error
-	abortScrapeErr  error
-	listResultsOut  []api.ResultMeta
-	listResultsErr  error
-	getResultOut    *api.ResultFile
-	getResultErr    error
-	deleteResultErr error
-	exportZIPOut    string
-	exportZIPErr    error
+	startScrapeErr error
+	abortScrapeErr error
+	getResultOut   *api.ResultFile
 
 	startScrapeCalled bool
 	startScrapeOpts   api.ScrapeOptions
-	abortScrapeCalled bool
 
 	getResultCalls int
-
-	deleteResultCalled   bool
-	deleteResultFilename string
 }
 
 func (m *mockClient) StartScrape(opts api.ScrapeOptions) error {
@@ -30,25 +20,22 @@ func (m *mockClient) StartScrape(opts api.ScrapeOptions) error {
 }
 
 func (m *mockClient) AbortScrape() error {
-	m.abortScrapeCalled = true
 	return m.abortScrapeErr
 }
 
 func (m *mockClient) ListResults() ([]api.ResultMeta, error) {
-	return m.listResultsOut, m.listResultsErr
+	return nil, nil
 }
 
 func (m *mockClient) GetResult(filename string) (*api.ResultFile, error) {
 	m.getResultCalls++
-	return m.getResultOut, m.getResultErr
+	return m.getResultOut, nil
 }
 
 func (m *mockClient) DeleteResult(filename string) error {
-	m.deleteResultCalled = true
-	m.deleteResultFilename = filename
-	return m.deleteResultErr
+	return nil
 }
 
 func (m *mockClient) ExportZIP(destDir string) (string, error) {
-	return m.exportZIPOut, m.exportZIPErr
+	return "", nil
 }

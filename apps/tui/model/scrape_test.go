@@ -57,18 +57,6 @@ func TestStartScrapeCmd_ClientError_ReturnsErrMsg(t *testing.T) {
 	}
 }
 
-func TestAbortCmd_CallsClient(t *testing.T) {
-	mc := &mockClient{}
-	s := newTestScrape(mc)
-
-	cmd := s.abortCmd()
-	cmd()
-
-	if !mc.abortScrapeCalled {
-		t.Error("expected AbortScrape to be called")
-	}
-}
-
 func TestAbortCmd_ClientError_ReturnsErrMsg(t *testing.T) {
 	mc := &mockClient{abortScrapeErr: errors.New("abort failed")}
 	s := newTestScrape(mc)

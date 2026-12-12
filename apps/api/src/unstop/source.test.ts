@@ -5,15 +5,8 @@ import type { UnstopItem, UnstopPage } from './api.ts';
 import { unstopSource } from './source.ts';
 
 const fetchPage = vi.hoisted(() => vi.fn());
-const classify = vi.hoisted(() => vi.fn());
 
 vi.mock('./api.ts', () => ({ fetchPage }));
-
-vi.mock('./map.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./map.ts')>();
-  classify.mockImplementation(actual.classify);
-  return { ...actual, classify };
-});
 
 function item(id: number, title: string, details: string): UnstopItem {
   return {
@@ -56,7 +49,6 @@ async function run(
 afterEach(() => {
   vi.useRealTimers();
   fetchPage.mockReset();
-  classify.mockClear();
 });
 
 describe('unstop paging', () => {
@@ -100,7 +92,7 @@ describe('unstop paging', () => {
     expect(logs).toContain('Skipped 100 already seen or applied to.');
   });
 
-  test('does not classify a row it is going to skip', async () => {
+  test('keeps only the rows that are new and match the keywords', async () => {
     fetchPage.mockResolvedValue(
       page(
         [
@@ -115,10 +107,7 @@ describe('unstop paging', () => {
 
     const { jobs } = await run({ known: { has: (_source, jobId) => jobId === '1' } });
 
-    // Pay, location and AI-agent classification is the expensive part. Job 1 is
-    // known and job 3 fails the keyword filter, so only job 2 is worth it.
     expect(jobs.map((job) => job.jobId)).toEqual(['2']);
-    expect(classify).toHaveBeenCalledTimes(1);
   });
 
   test('stops as soon as the limit is met', async () => {

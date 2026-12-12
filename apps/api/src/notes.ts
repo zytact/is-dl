@@ -254,7 +254,7 @@ export async function readNote(paths: AppPaths, ref: JobRef, id: string): Promis
   return parseNote(ref, id, file, await readFile(file, 'utf-8'));
 }
 
-async function readEditableNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
+export async function readEditableNote(paths: AppPaths, ref: JobRef, id: string): Promise<Note> {
   const file = existingNoteFile(paths, ref, id);
   const parts = splitNote(await readFile(file, 'utf-8'));
   if (parts.front === 'unreadable') {
@@ -276,9 +276,8 @@ export async function updateNote(
   paths: AppPaths,
   ref: JobRef,
   id: string,
-  makeEdit: (before: Note) => NoteEdit | Promise<NoteEdit>,
+  edit: NoteEdit,
 ): Promise<NoteUpdate> {
-  const edit = await makeEdit(await readEditableNote(paths, ref, id));
   const current = await readEditableNote(paths, ref, id);
   const text = serializeNote({
     ...current,

@@ -159,9 +159,9 @@ describe('editing', () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());
 
-    const { note: edited, changed } = await updateNote(paths, UNSTOP_4055, written.noteId, () => ({
+    const { note: edited, changed } = await updateNote(paths, UNSTOP_4055, written.noteId, {
       body: 'They raised it.',
-    }));
+    });
 
     expect(changed).toBe(true);
     expect(edited.noteId).toBe(written.noteId);
@@ -174,9 +174,9 @@ describe('editing', () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());
 
-    const { note: edited } = await updateNote(paths, UNSTOP_4055, written.noteId, () => ({
+    const { note: edited } = await updateNote(paths, UNSTOP_4055, written.noteId, {
       title: 'After the call',
-    }));
+    });
 
     expect(edited.noteId).toBe('20260903T101500Z-comp-and-process');
     expect((await readNote(paths, UNSTOP_4055, written.noteId)).title).toBe('After the call');
@@ -186,7 +186,7 @@ describe('editing', () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());
 
-    await updateNote(paths, UNSTOP_4055, written.noteId, () => ({ title: 'After the call' }));
+    await updateNote(paths, UNSTOP_4055, written.noteId, { title: 'After the call' });
 
     const read = await readNote(paths, UNSTOP_4055, written.noteId);
     expect(read.body).toBe('Stipend is 40k a month.\nThey interview in three rounds.');
@@ -200,7 +200,7 @@ describe('editing', () => {
     const written = await writeNote(paths, note());
     const body = '  indented\n\ntrailing   \n\n';
 
-    await updateNote(paths, UNSTOP_4055, written.noteId, () => ({ body }));
+    await updateNote(paths, UNSTOP_4055, written.noteId, { body });
 
     expect((await readNote(paths, UNSTOP_4055, written.noteId)).body).toBe(body);
   });
@@ -212,9 +212,9 @@ describe('editing', () => {
     await writeFile(join(dir, 'recruiter-email.md'), 'They emailed.\n', 'utf-8');
     const ref = { source: 'linkedin', jobId: '999' } as const;
 
-    const { note: edited } = await updateNote(paths, ref, 'recruiter-email', () => ({
+    const { note: edited } = await updateNote(paths, ref, 'recruiter-email', {
       body: 'They emailed twice.\n',
-    }));
+    });
 
     expect(edited.createdAt).toBeNull();
     expect((await readNote(paths, ref, 'recruiter-email')).title).toBe('They emailed.');
@@ -226,51 +226,24 @@ describe('editing', () => {
     await utimes(written.file, 0, 0);
     const before = await stat(written.file);
 
-    const { changed } = await updateNote(paths, UNSTOP_4055, written.noteId, () => ({
+    const { changed } = await updateNote(paths, UNSTOP_4055, written.noteId, {
       body: written.body,
       title: written.title,
-    }));
+    });
 
     expect(changed).toBe(false);
     expect((await stat(written.file)).mtimeMs).toBe(before.mtimeMs);
   });
 
-  test('names the note when it is not there', async () => {
-    const paths = await notesPaths();
-    await expect(updateNote(paths, UNSTOP_4055, 'nope', () => ({ body: 'x' }))).rejects.toThrow(
-      /No note "nope"/,
-    );
-  });
-
-  test('applies the edit to the note as it is once the edit is ready', async () => {
-    const paths = await notesPaths();
-    const written = await writeNote(paths, note());
-
-    const { note: edited } = await updateNote(paths, UNSTOP_4055, written.noteId, async () => {
-      await updateNote(paths, UNSTOP_4055, written.noteId, () => ({
-        url: 'https://example.com/new',
-      }));
-      return { body: 'New body.' };
-    });
-
-    expect([edited.url, edited.body]).toEqual(['https://example.com/new', 'New body.']);
-    expect(await readNote(paths, UNSTOP_4055, written.noteId)).toEqual(edited);
-  });
-
-  test('refuses a note whose front matter does not parse, before asking for the edit', async () => {
+  test('refuses a note whose front matter does not parse and leaves it alone', async () => {
     const paths = await notesPaths();
     const written = await writeNote(paths, note());
     const text = '---\ntitle: [unclosed\ncompany: Acme\n---\nBody.\n';
     await writeFile(written.file, text, 'utf-8');
-    let asked = false;
 
-    const edit = updateNote(paths, UNSTOP_4055, written.noteId, () => {
-      asked = true;
-      return { body: 'New body.' };
-    });
-
-    await expect(edit).rejects.toThrow(`The front matter in ${written.file} is not valid YAML`);
-    expect(asked).toBe(false);
+    await expect(updateNote(paths, UNSTOP_4055, written.noteId, { body: 'New.' })).rejects.toThrow(
+      `The front matter in ${written.file} is not valid YAML`,
+    );
     expect(await readFile(written.file, 'utf-8')).toBe(text);
   });
 });
@@ -450,12 +423,7 @@ describe('note edit properties', () => {
         };
         const before = await readFile(written.file, 'utf-8');
 
-        const { note: updated, changed } = await updateNote(
-          paths,
-          written,
-          written.noteId,
-          () => edit,
-        );
+        const { note: updated, changed } = await updateNote(paths, written, written.noteId, edit);
 
         const after = await readNote(paths, written, written.noteId);
         expect(says(after)).toEqual(says(updated));

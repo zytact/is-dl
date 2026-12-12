@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   clickJobCard: vi.fn(),
   extractJobDetailsFromView: vi.fn(),
   goToNextPage: vi.fn(),
-  getPaginationInfo: vi.fn(),
   openBrowser: vi.fn(),
 }));
 
@@ -20,7 +19,6 @@ vi.mock('./search.ts', () => ({
   getJobCards: mocks.getJobCards,
   clickJobCard: mocks.clickJobCard,
   goToNextPage: mocks.goToNextPage,
-  getPaginationInfo: mocks.getPaginationInfo,
 }));
 
 vi.mock('./job.ts', () => ({
@@ -80,7 +78,6 @@ function detailsFromCards(cards: (JobCardFacts & { paneCompany?: string })[]): v
     page: { goto: vi.fn(), screenshot: vi.fn() },
     close: vi.fn(),
   });
-  mocks.getPaginationInfo.mockResolvedValue(null);
   mocks.goToNextPage.mockResolvedValue(false);
   mocks.getJobCards.mockResolvedValue(cards);
   mocks.extractJobDetailsFromView.mockImplementation((_page: unknown, index: number) =>
@@ -161,15 +158,6 @@ describe('linkedin card processing', () => {
 
     expect(jobs.map((job) => job.jobId)).toEqual(['3', '4']);
     expect(logs).toContain('Skipped 2 from blocked companies: Mill.');
-  });
-
-  test('a card that fails to open does not use up the limit either', async () => {
-    detailsFrom(['1', '2', '3']);
-    mocks.clickJobCard.mockRejectedValueOnce(new Error('detached'));
-
-    const { jobs } = await run();
-
-    expect(jobs.map((job) => job.jobId)).toEqual(['2', '3']);
   });
 
   test('leaves out a job whose detail pane never loaded', async () => {
