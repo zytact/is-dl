@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.4](https://github.com/zytact/is-dl/compare/v0.3.3...v0.3.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cli:** say --json keeps stderr quiet unless --verbose ([#111](https://github.com/zytact/is-dl/issues/111)) ([13bb4be](https://github.com/zytact/is-dl/commit/13bb4bec13dfd5ae40a05bb1238bdfa4be5b4192))
+* **notes:** keep listing notes when one has broken front matter ([#113](https://github.com/zytact/is-dl/issues/113)) ([9405ebd](https://github.com/zytact/is-dl/commit/9405ebda6e4dd59f252b94839b083b3faa12e4aa))
+* **notes:** keep the editor draft when saving the edit fails ([#119](https://github.com/zytact/is-dl/issues/119)) ([edc2960](https://github.com/zytact/is-dl/commit/edc29602be308d37fb2aa1fbb13f4376cf66fa06))
+* **wellfound:** restore job descriptions by reading each job's page ([#109](https://github.com/zytact/is-dl/issues/109)) ([d586704](https://github.com/zytact/is-dl/commit/d58670436f26d3303e79f8bc847cfadf2c118b78))
+
 ## [0.3.3](https://github.com/zytact/is-dl/compare/v0.3.2...v0.3.3) (2026-12-10)
 
 
