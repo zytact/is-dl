@@ -12,6 +12,6 @@ This map covers every user-facing surface. Read the capability file and each sur
 | [Resume pipeline](./resume-pipeline.md)           | `resume`                                        | Tectonic and pdftotext for PDF builds                                                  |
 | [REST API](./rest-api.md)                         | `/api/*`                                        | a free listener port                                                                   |
 | [Website](./website.md)                           | React browser UI                                | API plus a free listener port                                                          |
-| [TUI](./tui.md)                                   | Go terminal UI                                  | API plus tmux                                                                          |
+| [TUI](./tui.md)                                   | Go terminal UI, `vp run start:tui`              | API plus tmux; port 3000 free for `start:tui`                                          |
 
 Keep this map current with `/maintain-verification-skill` as commands and user workflows change.

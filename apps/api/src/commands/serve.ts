@@ -10,6 +10,7 @@ const SERVE_OPTIONS = {
 } as const;
 
 export async function serveCommand(base: CliBase, argv: string[]): Promise<void> {
+  process.title = 'is-dl serve';
   const { values } = usage(() =>
     parseArgs({ args: argv, options: { ...GLOBAL_OPTIONS, ...SERVE_OPTIONS } }),
   );
