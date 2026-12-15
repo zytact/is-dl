@@ -65,44 +65,48 @@ The first capture shows the SCRAPE form. RESULTS displays a run also returned by
 
 `vp run start:tui` and `vp run dev:tui` run `scripts/start-api-tui.sh`, the way a developer opens the TUI. It is the one path that uses port 3000 instead of the session's ports. It reuses an API that answers `/api/results` within 10 seconds. Otherwise it looks at whatever listens on port 3000. It kills a listener whose command line is exactly `is-dl serve`, which the serve command sets as its process title, then starts its own API and the TUI: the built binary for `start:tui`, `go run` for `dev:tui`. Any other listener makes it exit 1, naming that PID and command line, and leaves it running. Quitting the TUI stops the API the script started.
 
-It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui` exists. The recipe checks the port and signals only the processes it started. An `EXIT` trap stops them even when a step fails. It pins `PATH` to the session's Node the way `drive.sh` does, and passes `PATH` and the `XDG_*` roots into tmux, because a tmux server that is already running ignores the caller's environment:
+It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui` exists. The recipe runs in a subshell with `set -euo pipefail`, so a failed check stops it and its `EXIT` trap stops every process it started without touching the caller's shell. It signals only those processes. It pins `PATH` to the session's Node the way `drive.sh` does, and passes `PATH` and the `XDG_*` roots into tmux, because a tmux server that is already running ignores the caller's environment:
 
 ```bash
 . ./.local/verify-is-dl/session.env
-export PATH="$IS_DL_VERIFY_NODE_DIR:$PATH"
-[ -z "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" ] || { echo "Free port 3000 first." >&2; false; }
-pane_env=(-e "PATH=$PATH" -e "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" -e "XDG_DATA_HOME=$XDG_DATA_HOME"
-  -e "XDG_STATE_HOME=$XDG_STATE_HOME" -e "XDG_CACHE_HOME=$XDG_CACHE_HOME")
+(
+  set -euo pipefail
+  export PATH="$IS_DL_VERIFY_NODE_DIR:$PATH"
+  [ -z "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" ] || { echo "Free port 3000 first." >&2; false; }
+  pane_env=(-e "PATH=$PATH" -e "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" -e "XDG_DATA_HOME=$XDG_DATA_HOME"
+    -e "XDG_STATE_HOME=$XDG_STATE_HOME" -e "XDG_CACHE_HOME=$XDG_CACHE_HOME")
+  other= tsx= stale=
+  trap '{ kill $other; kill -9 $stale; kill $tsx; tmux kill-session -t start-tui; } 2>/dev/null || true' EXIT
 
-python3 -m http.server 3000 --bind 127.0.0.1 & other=$!
-sleep 1
-status=0
-vp run start:tui >"$EV/start-tui-foreign.txt" 2>&1 || status=$?
-echo "exit $status" >>"$EV/start-tui-foreign.txt"
-curl -sS -o /dev/null -w 'python server: %{http_code}\n' localhost:3000/ >>"$EV/start-tui-foreign.txt"
-kill "$other"; wait "$other" 2>/dev/null || true
+  python3 -m http.server 3000 --bind 127.0.0.1 & other=$!
+  sleep 1
+  status=0
+  vp run start:tui >"$EV/start-tui-foreign.txt" 2>&1 || status=$?
+  echo "exit $status" >>"$EV/start-tui-foreign.txt"
+  curl -sS -o /dev/null -w 'python server: %{http_code}\n' localhost:3000/ >>"$EV/start-tui-foreign.txt"
+  kill "$other"; wait "$other" 2>/dev/null || true
+  other=
 
-IS_DL_SERVE_PORT=3000 node_modules/.bin/tsx apps/api/src/cli.ts serve >/dev/null 2>&1 & tsx=$!
-stale=
-trap '{ kill -9 $stale; kill $tsx; tmux kill-session -t start-tui; } 2>/dev/null || true' EXIT
-for _ in {1..60}; do
-  stale=$(pgrep -P "$tsx") && lsof -a -p "$stale" -iTCP:3000 -sTCP:LISTEN >/dev/null && break
-  stale=
-  sleep 0.5
-done
-[ -n "$stale" ] || { echo "The tsx server never listened on port 3000." >&2; false; }
-echo "stale PID $stale" >"$EV/start-tui-stale.txt"
-kill -STOP "$stale"
-tmux new-session -d -s start-tui -x 120 -y 40 "${pane_env[@]}" "vp run start:tui"
-for _ in {1..60}; do
-  tmux capture-pane -p -t start-tui | grep -q '1: SCRAPE' && break
-  sleep 0.5
-done
-tmux capture-pane -p -t start-tui >>"$EV/start-tui-stale.txt"
-ps -o pid=,args= -p "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" >>"$EV/start-tui-stale.txt"
-tmux send-keys -t start-tui q
-sleep 3
-lsof -iTCP:3000 -sTCP:LISTEN >>"$EV/start-tui-stale.txt" || echo "port 3000 free" >>"$EV/start-tui-stale.txt"
+  IS_DL_SERVE_PORT=3000 node_modules/.bin/tsx apps/api/src/cli.ts serve >/dev/null 2>&1 & tsx=$!
+  for _ in {1..60}; do
+    stale=$(pgrep -P "$tsx") && lsof -a -p "$stale" -iTCP:3000 -sTCP:LISTEN >/dev/null && break
+    stale=
+    sleep 0.5
+  done
+  [ -n "$stale" ] || { echo "The tsx server never listened on port 3000." >&2; false; }
+  echo "stale PID $stale" >"$EV/start-tui-stale.txt"
+  kill -STOP "$stale"
+  tmux new-session -d -s start-tui -x 120 -y 40 "${pane_env[@]}" "vp run start:tui"
+  for _ in {1..60}; do
+    tmux capture-pane -p -t start-tui | grep -q '1: SCRAPE' && break
+    sleep 0.5
+  done
+  tmux capture-pane -p -t start-tui >>"$EV/start-tui-stale.txt"
+  ps -o pid=,args= -p "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" >>"$EV/start-tui-stale.txt"
+  tmux send-keys -t start-tui q
+  sleep 3
+  lsof -iTCP:3000 -sTCP:LISTEN >>"$EV/start-tui-stale.txt" || echo "port 3000 free" >>"$EV/start-tui-stale.txt"
+)
 ```
 
 ### Proof
