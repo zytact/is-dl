@@ -83,6 +83,22 @@ describe('pay classification', () => {
     ).toBe('unpaid');
   });
 
+  test('an amount that is not pay does not hide the pay after it', () => {
+    const pay = classifyPay({
+      descriptionText:
+        'We raised $10M from great investors last year and are growing the engineering team quickly in Pune. Stipend: Rs 30,000/month.',
+      requirementsText: null,
+    });
+    expect(pay.kind).toBe('paid');
+    expect(pay.evidence).toContain('Rs 30,000/month');
+  });
+
+  test('amounts without pay wording stay unstated', () => {
+    expect(kind('We raised $10M last year and serve customers worth $2,000 each.')).toBe(
+      'unstated',
+    );
+  });
+
   test('hours and years do not read as rupees', () => {
     expect(kind('Stipend discussed later. Expect 40 hours a week and 2 years of growth.')).toBe(
       'unstated',

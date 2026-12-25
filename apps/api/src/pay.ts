@@ -33,7 +33,7 @@ const CURRENCY_FIRST = String.raw`${CURRENCY}\s*${AMOUNT}(?:\s*(?:lakhs?|lpa)\b)
 const CURRENCY_LAST = String.raw`${AMOUNT}\s*(?:inr|usd|lpa|lakhs?)\b`;
 const MONEY = new RegExp(
   String.raw`(?:${CURRENCY_FIRST}|${CURRENCY_LAST})(?:\s*(?:-|–|to)\s*(?:${CURRENCY_FIRST}|${CURRENCY_LAST}))?(?:\s*(?:\/|per\s+|p\.?)\s*(?:month|mo\b|year|yr\b|annum|week|hour|hr\b))?`,
-  'i',
+  'gi',
 );
 
 /** A pay pill is an amount per period in any currency, such as "30K GBP/yr". */
@@ -106,8 +106,7 @@ export function classifyPay(input: {
     };
   }
 
-  const money = text.match(MONEY);
-  if (money?.index !== undefined) {
+  for (const money of text.matchAll(MONEY)) {
     const around = snippet(text, money.index, money[0].length);
     if (PAY_CONTEXT.test(around)) return { kind: 'paid', evidence: around, amount: null };
   }
