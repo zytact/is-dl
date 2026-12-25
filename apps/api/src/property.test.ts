@@ -19,15 +19,18 @@ describe('the property runner', () => {
   });
 
   test('reports the same counterexample however many runs go at once', async () => {
-    const failure = (concurrency: number) =>
-      forAll(
+    const failure = (concurrency: number) => {
+      let started = 0;
+      return forAll(
         integer(0, 100),
         async (value) => {
-          await new Promise((resolve) => setTimeout(resolve, value % 7));
+          const laterRunsFinishFirst = 40 - 5 * (started++ % 8);
+          await new Promise((resolve) => setTimeout(resolve, laterRunsFinishFirst));
           expect(value).toBeLessThan(50);
         },
         { concurrency },
       ).catch(String);
+    };
     const alone = await failure(1);
     expect(alone).toMatch(/Property failed on run \d+ of 100/);
     expect(await failure(8)).toBe(alone);
