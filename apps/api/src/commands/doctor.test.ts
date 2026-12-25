@@ -59,6 +59,8 @@ test('a missing login alone is an auth problem', async () => {
 
 test('a missing login and a missing dependency report the dependency', async () => {
   machine.storedLogin.mockResolvedValue(false);
-  machine.whichSync.mockReturnValue(null);
+  machine.whichSync.mockImplementation((command: string) =>
+    command === 'pdftotext' ? null : `/bin/${command}`,
+  );
   await expect(doctor()).rejects.toMatchObject({ code: 'DEPENDENCY' });
 });
