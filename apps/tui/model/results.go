@@ -56,6 +56,7 @@ type ResultsModel struct {
 
 	lastExportPath string
 	lastError      string
+	listFailed     bool
 
 	runs runCache
 }
@@ -129,7 +130,8 @@ func NewResults(client api.APIClient) *ResultsModel {
 }
 
 func (r *ResultsModel) Refresh() tea.Cmd {
-	return tea.Batch(r.loadingCmd(), r.refreshCmd())
+	r.loading = true
+	return r.refreshCmd()
 }
 
 func (r *ResultsModel) inRun() bool {
@@ -331,12 +333,11 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 				return r, nil
 			}
 		}
-	case resultsLoadingMsg:
-		r.loading = true
-		r.lastError = ""
-		r.lastExportPath = ""
-		return r, nil
 	case resultsListMsg:
+		if r.listFailed {
+			r.listFailed = false
+			r.lastError = ""
+		}
 		r.rows = msg.rows
 		r.runs.retain(msg.rows)
 		r.loading = false
@@ -364,6 +365,7 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		return r, nil
 	case resultsErrMsg:
 		r.lastError = msg.err.Error()
+		r.listFailed = msg.fromList
 		r.loading = false
 		r.loaded = true
 		r.deletingFilename = ""
@@ -501,10 +503,9 @@ type resultDetailMsg struct {
 }
 
 type resultsErrMsg struct {
-	err error
+	err      error
+	fromList bool
 }
-
-type resultsLoadingMsg struct{}
 
 type resultDeletedMsg struct {
 	filename string
@@ -514,15 +515,9 @@ func (r *ResultsModel) refreshCmd() tea.Cmd {
 	return func() tea.Msg {
 		rows, err := r.client.ListResults()
 		if err != nil {
-			return resultsErrMsg{err: err}
+			return resultsErrMsg{err: err, fromList: true}
 		}
 		return resultsListMsg{rows: rows}
-	}
-}
-
-func (r *ResultsModel) loadingCmd() tea.Cmd {
-	return func() tea.Msg {
-		return resultsLoadingMsg{}
 	}
 }
 

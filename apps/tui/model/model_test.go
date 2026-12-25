@@ -1,6 +1,9 @@
 package model
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -56,5 +59,111 @@ func TestLogEventsMsg_ScrapingTrue(t *testing.T) {
 	updated, _ := m.Update(LogEventsMsg{Events: []api.SSEEvent{{Type: "status", IsScraping: true}}})
 	if !updated.(Model).scrape.status.active {
 		t.Errorf("expected isScraping=true after status event with IsScraping=true")
+	}
+}
+
+func press(m Model, key tea.KeyMsg) (Model, tea.Cmd) {
+	updated, cmd := m.Update(key)
+	return updated.(Model), cmd
+}
+
+func pressRune(m Model, key rune) (Model, tea.Cmd) {
+	return press(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+}
+
+func deliverLatestFirst(m Model, cmd tea.Cmd) Model {
+	if cmd == nil {
+		return m
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, queued := range slices.Backward(batch) {
+			m = deliverLatestFirst(m, queued)
+		}
+		return m
+	}
+	updated, next := m.Update(msg)
+	return deliverLatestFirst(updated.(Model), next)
+}
+
+func openResults(client api.APIClient) Model {
+	m := New(client)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, cmd := press(updated.(Model), tea.KeyMsg{Type: tea.KeyShiftTab})
+	return deliverLatestFirst(m, cmd)
+}
+
+func TestResultsShowTheListWhateverOrderARefreshReports(t *testing.T) {
+	m := openResults(&mockClient{listResultsOut: listedRuns("a.json").rows})
+
+	if m.results.loading || !strings.Contains(m.View(), "a.json") {
+		t.Errorf("expected the loaded list, got:\n%s", m.View())
+	}
+}
+
+func TestResultsKeepAnOutcomeThatArrivesOnAnotherTab(t *testing.T) {
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	export := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}
+	askDelete := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+	confirm := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}
+	for _, tc := range []struct {
+		name   string
+		client mockClient
+		keys   []tea.KeyMsg
+		want   string
+	}{
+		{"export done", mockClient{exportPath: "results-export.zip"}, []tea.KeyMsg{export}, "Exported to: results-export.zip"},
+		{"failed delete", mockClient{deleteErr: errors.New("disk is read-only")}, []tea.KeyMsg{askDelete, confirm}, "disk is read-only"},
+		{"loaded run", mockClient{getResultOut: sourcedResult()}, []tea.KeyMsg{enter}, "RESULT FILE"},
+	} {
+		for _, away := range []Tab{TabScrape, TabLogs} {
+			tc.client.listResultsOut = listedRuns("a.json").rows
+			m := openResults(&tc.client)
+			var action tea.Cmd
+			for _, key := range tc.keys {
+				m, action = press(m, key)
+			}
+
+			m.tab = away
+			m = deliverLatestFirst(m, action)
+			m.tab = TabLogs
+			m, refresh := press(m, tea.KeyMsg{Type: tea.KeyTab})
+			m = deliverLatestFirst(m, refresh)
+
+			if !strings.Contains(m.View(), tc.want) {
+				t.Errorf("%s on tab %d: expected %q, got:\n%s", tc.name, away, tc.want, m.View())
+			}
+		}
+	}
+}
+
+func TestResultsDropADeletedRunWhileOnAnotherTab(t *testing.T) {
+	client := &mockClient{listResultsOut: listedRuns("a.json", "b.json").rows}
+	m := openResults(client)
+	m, _ = pressRune(m, 'd')
+	m, action := pressRune(m, 'y')
+
+	m.tab = TabLogs
+	client.listResultsOut = listedRuns("b.json").rows
+	m = deliverLatestFirst(m, action)
+
+	if len(m.results.rows) != 1 || m.results.deletingFilename != "" {
+		t.Errorf("expected only b.json and no pending delete, got %v deleting %q", m.results.rows, m.results.deletingFilename)
+	}
+}
+
+func TestResultsClearAListErrorOnceTheListLoads(t *testing.T) {
+	client := &mockClient{listResultsErr: errors.New("connection refused")}
+	m := openResults(client)
+	if !strings.Contains(m.View(), "connection refused") {
+		t.Fatalf("expected the list error, got:\n%s", m.View())
+	}
+
+	client.listResultsErr = nil
+	client.listResultsOut = listedRuns("a.json").rows
+	m = deliverLatestFirst(m, m.results.Refresh())
+
+	if strings.Contains(m.View(), "connection refused") || !strings.Contains(m.View(), "a.json") {
+		t.Errorf("expected the list without the old error, got:\n%s", m.View())
 	}
 }

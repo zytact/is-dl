@@ -107,6 +107,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ErrMsg:
 		m.err = msg.Err.Error()
 		return m, nil
+	case resultsListMsg, resultDetailMsg, resultsErrMsg, resultDeletedMsg, exportDoneMsg:
+		var cmd tea.Cmd
+		m.results, cmd = m.results.Update(msg)
+		return m, cmd
 	}
 
 	var cmd tea.Cmd
