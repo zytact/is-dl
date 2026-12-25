@@ -124,6 +124,7 @@ It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui
 - All four sources start selected. `Wellfound Roles` and `Wellfound Max Experience` exist only while `wellfound` is checked, and a search with no Wellfound role checked shows `select at least one Wellfound role`. `YC Roles`, `YC Max Experience` and the `YC Skip US-only` toggle exist only while `ycombinator` is checked, and a search with no YC role checked shows `select at least one Y Combinator role`.
 - The form is taller than the 40-row pane and scrolls with the focused field, so capture after moving focus to the field you want in the proof.
 - Export writes `results-export.zip` to `$IS_DL_VERIFY_DIR/tui-work/` because that is the TUI working directory.
+- An export, delete or load started on RESULTS finishes whichever screen is open. RESULTS keeps an export or error message until the next key pressed there.
 - The TUI asks the terminal for clicks and the wheel only, never bare pointer motion, so moving the mouse costs no redraw.
 - Opened runs are cached in a 16-entry LRU, evicted on delete and pruned on list refresh.
 - Key `q` exits the whole app from any screen. Use `b` or `Escape` to leave detail views.

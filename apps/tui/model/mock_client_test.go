@@ -6,6 +6,10 @@ type mockClient struct {
 	startScrapeErr error
 	abortScrapeErr error
 	getResultOut   *api.ResultFile
+	listResultsOut []api.ResultMeta
+	listResultsErr error
+	deleteErr      error
+	exportPath     string
 
 	startScrapeCalled bool
 	startScrapeOpts   api.ScrapeOptions
@@ -24,7 +28,7 @@ func (m *mockClient) AbortScrape() error {
 }
 
 func (m *mockClient) ListResults() ([]api.ResultMeta, error) {
-	return nil, nil
+	return m.listResultsOut, m.listResultsErr
 }
 
 func (m *mockClient) GetResult(filename string) (*api.ResultFile, error) {
@@ -33,9 +37,9 @@ func (m *mockClient) GetResult(filename string) (*api.ResultFile, error) {
 }
 
 func (m *mockClient) DeleteResult(filename string) error {
-	return nil
+	return m.deleteErr
 }
 
 func (m *mockClient) ExportZIP(destDir string) (string, error) {
-	return "", nil
+	return m.exportPath, nil
 }
