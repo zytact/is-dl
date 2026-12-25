@@ -15,7 +15,6 @@ var (
 )
 
 var (
-	BaseStyle  = lipgloss.NewStyle().Foreground(ColorText).Background(ColorBg)
 	Panel      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(ColorCyan).Padding(0, 1)
 	PanelTitle = lipgloss.NewStyle().Foreground(ColorCyan).Bold(true)
 

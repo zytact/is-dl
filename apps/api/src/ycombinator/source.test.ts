@@ -42,7 +42,6 @@ const query: SearchQuery = {
   blocked: { has: () => false },
 };
 
-/** Fake timers so the polite delay between requests does not stall the test. */
 async function run(
   queryOverrides: Partial<SearchQuery> = {},
   options: Partial<YcombinatorOptions> = {},
