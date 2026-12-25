@@ -18,6 +18,21 @@ describe('the property runner', () => {
     await expect(failing).rejects.toThrow(/Shrunk in \d+ steps to:\n\[ 50 \]/);
   });
 
+  test('reports the same counterexample however many runs go at once', async () => {
+    const failure = (concurrency: number) =>
+      forAll(
+        integer(0, 100),
+        async (value) => {
+          await new Promise((resolve) => setTimeout(resolve, value % 7));
+          expect(value).toBeLessThan(50);
+        },
+        { concurrency },
+      ).catch(String);
+    const alone = await failure(1);
+    expect(alone).toMatch(/Property failed on run \d+ of 100/);
+    expect(await failure(8)).toBe(alone);
+  });
+
   test('shrinks each field of a record on its own', async () => {
     const failing = forAll(record({ low: integer(0, 50), high: integer(0, 50) }), (pair) => {
       expect(pair.low < 10 || pair.high < 20).toBe(true);
