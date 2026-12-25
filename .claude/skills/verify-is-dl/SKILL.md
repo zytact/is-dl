@@ -157,7 +157,7 @@ $T capture "$EV/tui-run-detail.txt"
 $T stop
 ```
 
-`tui.sh` owns one tmux session and supports `start [api url]`, `send <literal text>`, `key <tmux key>`, `capture <file>`, and `stop`. Captures contain the rendered terminal after each action. Use `Tab`, `BTab`, `Up`, `Down`, `Space`, `Enter`, and the app's numbered tabs. The TUI reads the same API state as the website and CLI.
+`tui.sh` owns one tmux session and supports `start [api url]`, `send <literal text>`, `key <tmux key>`, `capture <file>`, and `stop`. Captures contain the rendered terminal after each action. Use `Tab`, `BTab`, `Up`, `Down`, `Space`, `Enter`, and, outside a text field, the app's numbered tabs. The TUI reads the same API state as the website and CLI.
 
 ## Evidence
 

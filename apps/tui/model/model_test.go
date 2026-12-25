@@ -61,6 +61,7 @@ func TestQuitKeys(t *testing.T) {
 		key   tea.KeyMsg
 	}{
 		{"ctrl+c in a text field", TabScrape, scrapeKeywords, ctrlC},
+		{"esc then ctrl+c in a text field", TabScrape, scrapeKeywords, tea.KeyMsg{Type: tea.KeyCtrlC, Alt: true}},
 		{"ctrl+c outside a text field", TabScrape, scrapeSources, ctrlC},
 		{"ctrl+c on logs", TabLogs, scrapeKeywords, ctrlC},
 		{"ctrl+c on results", TabResults, scrapeKeywords, ctrlC},

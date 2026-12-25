@@ -76,7 +76,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.String()
 		typing := m.tab == TabScrape && m.scrape.textFieldFocused()
 		switch {
-		case key == "ctrl+c", key == "q" && !typing:
+		case msg.Type == tea.KeyCtrlC, key == "q" && !typing:
 			return m, tea.Quit
 		case key == "tab":
 			m.tab = (m.tab + 1) % 3
