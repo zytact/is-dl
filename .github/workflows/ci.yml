@@ -6,22 +6,30 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version: '24'
-          cache: true
-      - run: vp install
+      - uses: ./.github/actions/setup
       - uses: actions/cache@v4
         with:
           path: node_modules/.vite/task-cache
           key: vite-task-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts', 'package.json', 'apps/*/package.json') }}
           restore-keys: |
             vite-task-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('apps/tui/go.sum', 'apps/tui/**/*.go') }}
+          restore-keys: |
+            go-${{ runner.os }}-
       - run: vp run check
       - run: vp run test
       - run: vp run build
@@ -30,9 +38,5 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version: '24'
-          cache: true
-      - run: vp install
+      - uses: ./.github/actions/setup
       - run: vp test run
