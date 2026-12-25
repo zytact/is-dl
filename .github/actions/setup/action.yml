@@ -3,11 +3,18 @@ description: Install Vite+, Node.js and the workspace dependencies, reusing a ca
 runs:
   using: composite
   steps:
+    - name: Keep Vite+ on the faster Windows drive
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory D:\vite-plus | Out-Null
+        New-Item -ItemType Junction -Path "$HOME\.vite-plus" -Target D:\vite-plus | Out-Null
+
     - name: Restore Vite+
       id: toolchain
       uses: actions/cache/restore@v4
       with:
-        path: ~/.vite-plus
+        path: ${{ runner.os == 'Windows' && 'D:\vite-plus' || '~/.vite-plus' }}
         key: vite-plus-home-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', '.github/actions/setup/action.yml') }}
 
     - name: Use cached Vite+
@@ -38,7 +45,7 @@ runs:
       if: steps.toolchain.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
-        path: ~/.vite-plus
+        path: ${{ runner.os == 'Windows' && 'D:\vite-plus' || '~/.vite-plus' }}
         key: ${{ steps.toolchain.outputs.cache-primary-key }}
 
     - name: Cache the pnpm store
