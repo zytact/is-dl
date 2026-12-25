@@ -130,8 +130,8 @@ func TestResultsKeepAnOutcomeThatArrivesOnAnotherTab(t *testing.T) {
 			m, refresh := press(m, tea.KeyMsg{Type: tea.KeyTab})
 			m = deliverLatestFirst(m, refresh)
 
-			if !strings.Contains(m.View(), tc.want) {
-				t.Errorf("%s on tab %d: expected %q, got:\n%s", tc.name, away, tc.want, m.View())
+			if !strings.Contains(m.View(), tc.want) || !strings.Contains(m.View(), "a.json") {
+				t.Errorf("%s on tab %d: expected %q and a.json, got:\n%s", tc.name, away, tc.want, m.View())
 			}
 		}
 	}
@@ -149,6 +149,45 @@ func TestResultsDropADeletedRunWhileOnAnotherTab(t *testing.T) {
 
 	if len(m.results.rows) != 1 || m.results.deletingFilename != "" {
 		t.Errorf("expected only b.json and no pending delete, got %v deleting %q", m.results.rows, m.results.deletingFilename)
+	}
+}
+
+func TestAnActionFailingMidRefreshLeavesTheRefreshRunning(t *testing.T) {
+	m := openResults(&mockClient{listResultsOut: listedRuns("a.json").rows, deleteErr: errors.New("disk is read-only")})
+	m, _ = pressRune(m, 'd')
+	m, action := pressRune(m, 'y')
+	m.results.Refresh()
+
+	m = deliverLatestFirst(m, action)
+
+	if !m.results.loading {
+		t.Error("expected the refresh to still be loading")
+	}
+}
+
+func TestARefreshLeavesAPendingDeleteOnScreen(t *testing.T) {
+	m := openResults(&mockClient{listResultsOut: listedRuns("a.json").rows})
+	m, _ = pressRune(m, 'd')
+	m, _ = pressRune(m, 'y')
+
+	m = deliverLatestFirst(m, m.results.Refresh())
+
+	if !strings.Contains(m.View(), "Deleting a.json...") {
+		t.Errorf("expected the pending delete, got:\n%s", m.View())
+	}
+}
+
+func TestAKeyClearsTheLastOutcomeWhileARefreshRuns(t *testing.T) {
+	m := openResults(&mockClient{listResultsOut: listedRuns("a.json").rows, exportPath: "results-export.zip"})
+	m, action := pressRune(m, 'x')
+	m = deliverLatestFirst(m, action)
+	refresh := m.results.Refresh()
+
+	m, _ = press(m, tea.KeyMsg{Type: tea.KeyDown})
+	m = deliverLatestFirst(m, refresh)
+
+	if strings.Contains(m.View(), "Exported to") {
+		t.Errorf("expected the export message gone, got:\n%s", m.View())
 	}
 }
 

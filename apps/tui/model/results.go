@@ -56,7 +56,7 @@ type ResultsModel struct {
 
 	lastExportPath string
 	lastError      string
-	listFailed     bool
+	listError      string
 
 	runs runCache
 }
@@ -232,10 +232,8 @@ func (r *ResultsModel) cycleSourceFilter() {
 func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		if !r.loading {
-			r.lastError = ""
-			r.lastExportPath = ""
-		}
+		r.lastError = ""
+		r.lastExportPath = ""
 		switch msg.String() {
 		case "r":
 			return r, r.Refresh()
@@ -334,16 +332,12 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			}
 		}
 	case resultsListMsg:
-		if r.listFailed {
-			r.listFailed = false
-			r.lastError = ""
-		}
+		r.listError = ""
 		r.rows = msg.rows
 		r.runs.retain(msg.rows)
 		r.loading = false
 		r.loaded = true
 		r.confirmDeleteFilename = ""
-		r.deletingFilename = ""
 		innerW := r.innerWidth()
 		r.table.SetColumns(buildListColumns(innerW))
 		r.table.SetRows(buildResultRows(msg.rows, innerW))
@@ -363,11 +357,13 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		r.applySourceFilter()
 		r.detailTable.SetHeight(jobsH)
 		return r, nil
-	case resultsErrMsg:
-		r.lastError = msg.err.Error()
-		r.listFailed = msg.fromList
+	case resultsListErrMsg:
+		r.listError = msg.err.Error()
 		r.loading = false
 		r.loaded = true
+		return r, nil
+	case resultsErrMsg:
+		r.lastError = msg.err.Error()
 		r.deletingFilename = ""
 		return r, nil
 	case resultDeletedMsg:
@@ -433,6 +429,9 @@ func (r *ResultsModel) View() string {
 		)
 	} else if r.inRun() && r.detailResult != nil {
 		footer := ui.HelpText.Render("↑↓ navigate jobs   enter: view job   o: open URL   s: source filter   b/esc: back   d: delete")
+		if r.listError != "" {
+			footer = ui.ErrorText.Render(r.listError)
+		}
 		if r.view == runConfirmDeleteView {
 			footer = ui.WarningText.Render("Delete " + r.detailFilename + "? y/n")
 		}
@@ -502,9 +501,12 @@ type resultDetailMsg struct {
 	result   *api.ResultFile
 }
 
+type resultsListErrMsg struct {
+	err error
+}
+
 type resultsErrMsg struct {
-	err      error
-	fromList bool
+	err error
 }
 
 type resultDeletedMsg struct {
@@ -515,7 +517,7 @@ func (r *ResultsModel) refreshCmd() tea.Cmd {
 	return func() tea.Msg {
 		rows, err := r.client.ListResults()
 		if err != nil {
-			return resultsErrMsg{err: err, fromList: true}
+			return resultsListErrMsg{err: err}
 		}
 		return resultsListMsg{rows: rows}
 	}
@@ -777,7 +779,7 @@ func renderListHeader(r *ResultsModel) string {
 	count := len(r.rows)
 	status := "Disconnected"
 	statusStyle := ui.ErrorText
-	if r.lastError == "" && (r.loaded || r.loading || r.confirmDeleteFilename != "" || r.deletingFilename != "") {
+	if r.listError == "" && (r.loaded || r.loading || r.confirmDeleteFilename != "" || r.deletingFilename != "") {
 		status = "Connected"
 		statusStyle = ui.SuccessText
 	}
@@ -795,8 +797,8 @@ func renderListBody(r *ResultsModel) string {
 		}
 		return ui.MutedText.Render("Querying data store...")
 	}
-	if r.lastError != "" {
-		return ui.ErrorText.Render("API error: " + r.lastError + " (r: retry)")
+	if r.listError != "" {
+		return ui.ErrorText.Render("API error: " + r.listError + " (r: retry)")
 	}
 	if r.loaded && len(r.rows) == 0 {
 		return ui.MutedText.Render("No result JSON files found")
