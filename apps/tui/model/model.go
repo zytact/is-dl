@@ -35,7 +35,6 @@ type ErrMsg struct {
 }
 
 type Model struct {
-	client api.APIClient
 	width  int
 	height int
 
@@ -51,7 +50,6 @@ type Model struct {
 func New(client api.APIClient) Model {
 	status := &scrapeStatus{}
 	return Model{
-		client:  client,
 		tab:     TabScrape,
 		scrape:  NewScrape(client, status),
 		logs:    NewLogs(status),

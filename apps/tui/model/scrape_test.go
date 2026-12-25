@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -207,13 +208,13 @@ func TestStartScrapeCmd_NoSource_ReturnsNil(t *testing.T) {
 func TestVisibleFields_HidesUnstopFieldsWhenDeselected(t *testing.T) {
 	s := newTestScrape(&mockClient{})
 
-	if !containsField(s.visibleFields(), scrapeUnstopRoles) {
+	if !slices.Contains(s.visibleFields(), scrapeUnstopRoles) {
 		t.Error("expected unstop roles to be visible by default")
 	}
 
 	s.groups[scrapeSources].selected[1] = false
 	fields := s.visibleFields()
-	if containsField(fields, scrapeUnstopRoles) || containsField(fields, scrapeUnstopOpportunity) {
+	if slices.Contains(fields, scrapeUnstopRoles) || slices.Contains(fields, scrapeUnstopOpportunity) {
 		t.Errorf("expected no unstop fields, got %v", fields)
 	}
 }
@@ -225,20 +226,11 @@ func TestMoveFocus_SkipsHiddenUnstopFields(t *testing.T) {
 	s.groups[scrapeSources].selected[3] = false
 	s.focusIndex = scrapeSources
 
-	s.moveFocus(1, false)
+	s.moveFocus(1)
 
 	if s.focusIndex != scrapeExperience {
 		t.Errorf("expected focus on experience, got %d", s.focusIndex)
 	}
-}
-
-func containsField(fields []int, target int) bool {
-	for _, field := range fields {
-		if field == target {
-			return true
-		}
-	}
-	return false
 }
 
 func TestStartScrapeCmd_SendsToggles(t *testing.T) {

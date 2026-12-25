@@ -253,16 +253,12 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 			if r.view == runConfirmDeleteView {
 				filename := r.detailFilename
 				r.view = runView
-				r.deletingFilename = filename
-				r.deleteCursor = r.table.Cursor()
-				return r, r.deleteFilenameCmd(filename)
+				return r, r.startDelete(filename)
 			}
 			if r.confirmDeleteFilename != "" {
 				filename := r.confirmDeleteFilename
 				r.confirmDeleteFilename = ""
-				r.deletingFilename = filename
-				r.deleteCursor = r.table.Cursor()
-				return r, r.deleteFilenameCmd(filename)
+				return r, r.startDelete(filename)
 			}
 		case "n", "esc", "b":
 			if r.view == runConfirmDeleteView {
@@ -346,9 +342,6 @@ func (r *ResultsModel) Update(msg tea.Msg) (*ResultsModel, tea.Cmd) {
 		innerW := r.innerWidth()
 		r.table.SetColumns(buildListColumns(innerW))
 		r.table.SetRows(buildResultRows(msg.rows, innerW))
-		if r.deleteCursor == -1 && r.inRun() {
-			r.deleteCursor = r.table.Cursor()
-		}
 		r.applyListCursorAfterRefresh()
 		return r, nil
 	case resultDetailMsg:
@@ -546,7 +539,9 @@ func (r *ResultsModel) openDetailCmd() tea.Cmd {
 	}
 }
 
-func (r *ResultsModel) deleteFilenameCmd(filename string) tea.Cmd {
+func (r *ResultsModel) startDelete(filename string) tea.Cmd {
+	r.deletingFilename = filename
+	r.deleteCursor = r.table.Cursor()
 	return func() tea.Msg {
 		if err := r.client.DeleteResult(filename); err != nil {
 			return resultsErrMsg{err: err}
