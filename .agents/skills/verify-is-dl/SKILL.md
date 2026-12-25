@@ -150,7 +150,7 @@ T=.agents/skills/verify-is-dl/scripts/tui.sh
 
 $T start
 $T capture "$EV/tui-scrape.txt"
-$T key 3
+$T key BTab
 $T capture "$EV/tui-results.txt"
 $T key Enter
 $T capture "$EV/tui-run-detail.txt"

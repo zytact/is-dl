@@ -243,6 +243,10 @@ func (s *ScrapeModel) visibleFields() []int {
 	return append(fields, scrapeStartButton)
 }
 
+func (s *ScrapeModel) textFieldFocused() bool {
+	return s.focusIndex < len(s.inputs)
+}
+
 func (s *ScrapeModel) moveFocus(delta int, wrap bool) {
 	fields := s.visibleFields()
 	current := 0
