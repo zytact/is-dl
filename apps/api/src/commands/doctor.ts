@@ -17,14 +17,11 @@ interface Check {
  * only while it holds LinkedIn's login cookie, which LinkedIn deletes when it
  * revokes the session. A file that merely exists proves nothing.
  */
-async function linkedinChecks(
-  cdp: string | undefined,
-  sessionFile: string,
-): Promise<{ checks: Check[]; browserReady: boolean }> {
+async function linkedinChecks(cdp: string | undefined, sessionFile: string): Promise<Check[]> {
   if (!cdp) {
     const chromium = await chromiumExecutable();
     const session = await storedLogin(sessionFile);
-    const checks = [
+    return [
       {
         name: 'chromium',
         ok: chromium !== null,
@@ -36,12 +33,11 @@ async function linkedinChecks(
         detail: session ? sessionFile : `no LinkedIn login in ${sessionFile}, run: is-dl login`,
       },
     ];
-    return { checks, browserReady: chromium !== null };
   }
 
   try {
     const session = await attachedLogin(cdp);
-    const checks = [
+    return [
       { name: 'browser', ok: true, detail: cdp },
       {
         name: 'session',
@@ -51,10 +47,9 @@ async function linkedinChecks(
           : `not signed in to LinkedIn, sign in in the browser at ${cdp}`,
       },
     ];
-    return { checks, browserReady: true };
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
-    return { checks: [{ name: 'browser', ok: false, detail: error.message }], browserReady: false };
+    return [{ name: 'browser', ok: false, detail: error.message }];
   }
 }
 
@@ -72,7 +67,7 @@ export async function doctorCommand(base: CliBase, argv: string[]): Promise<void
 
   const checks: Check[] = [
     { name: 'node', ok: major >= 24, detail: `v${process.versions.node} (need >=24)` },
-    ...linkedin.checks,
+    ...linkedin,
     {
       name: 'config',
       ok: true,
@@ -96,15 +91,16 @@ export async function doctorCommand(base: CliBase, argv: string[]): Promise<void
     { name: 'cache', ok: true, detail: ctx.paths.cache },
   ];
 
-  const ok = checks.every((check) => check.ok);
+  const failed = checks.filter((check) => !check.ok);
+  const ok = failed.length === 0;
   ctx.emit(
     checks.map((c) => `${c.ok ? 'ok  ' : 'FAIL'} ${c.name.padEnd(9)} ${c.detail}`).join('\n'),
     () => ({ ok, checks }),
   );
 
   if (!ok) {
-    const dependency = !linkedin.browserReady || tectonic === null;
-    throw new CliError(dependency ? 'DEPENDENCY' : 'AUTH_REQUIRED', 'doctor found problems', {
+    const onlyLoginMissing = failed.every((check) => check.name === 'session');
+    throw new CliError(onlyLoginMissing ? 'AUTH_REQUIRED' : 'DEPENDENCY', 'doctor found problems', {
       silent: true,
     });
   }
