@@ -39,7 +39,7 @@ $D search -k software --source unstop --unstop-roles software-development --limi
 
 ### Proof
 
-The version matches package.json. `help.txt` lists `--json` as `JSON on stdout, no stderr logs unless --verbose`. `json.stderr` is empty, `json-verbose.stderr` starts with `Search configuration:` and has `[unstop]` progress lines, and both JSON files parse with `ok: true`. Config paths and the written TOML stay under the isolated config root. The stored limit is 2, and the environment override resolves to 3. Restore the default limit before later searches. Inspect every doctor check: a missing optional session or resume dependency can make product doctor fail even when the harness and Unstop work.
+The version matches package.json. `help.txt` lists `--json` as `JSON on stdout, no stderr logs unless --verbose`. `json.stderr` is empty, `json-verbose.stderr` starts with `Search configuration:` and has `[unstop]` progress lines, and both JSON files parse with `ok: true`. Config paths and the written TOML stay under the isolated config root. The stored limit is 2, and the environment override resolves to 3. Restore the default limit before later searches. Inspect every doctor check: a missing optional session or resume dependency can make product doctor fail even when the harness and Unstop work. It exits 3 when the login is the only problem and 4 when anything else is missing.
 
 ## Installing and updating
 
