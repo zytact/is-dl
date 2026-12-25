@@ -101,6 +101,17 @@ describe('unstop pay', () => {
     expect(pay.kind).toBe('token');
   });
 
+  test.each(['fa-dollar', 'fa-euro', 'fa-pound'])(
+    'a monthly figure in %s is pay, whatever the rupee ceiling',
+    (currency) => {
+      const pay = classifyUnstopPay(
+        { show_salary: 1, min_salary: 3000, max_salary: 5000, pay_in: 'monthly', currency },
+        null,
+      );
+      expect(pay.kind).toBe('paid');
+    },
+  );
+
   test('an annual figure below the monthly ceiling is still pay', () => {
     const pay = classifyUnstopPay(
       { show_salary: 1, min_salary: 8000, pay_in: 'annually', currency: 'fa-dollar' },
