@@ -268,7 +268,7 @@ describe('seen ledger properties', () => {
         const ledger = await readSeen(paths.seenLog);
         for (const [key, runId] of firstRun) expect(ledger.get(key)?.runId).toBe(runId);
       },
-      { runs: 40 },
+      { runs: 40, concurrency: 8 },
     );
   });
 });
