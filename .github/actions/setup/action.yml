@@ -1,0 +1,53 @@
+name: Set up Vite+
+description: Install Vite+, Node.js and the workspace dependencies, reusing a cached toolchain.
+runs:
+  using: composite
+  steps:
+    - name: Restore Vite+
+      id: toolchain
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.vite-plus
+        key: vite-plus-home-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', '.github/actions/setup/action.yml') }}
+
+    - name: Use cached Vite+
+      if: steps.toolchain.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        bin="$HOME/.vite-plus/bin"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+        else
+          echo "$bin" >> "$GITHUB_PATH"
+        fi
+        "$bin/vp" env use 24
+
+    - name: Install Vite+
+      if: steps.toolchain.outputs.cache-hit != 'true'
+      uses: voidzero-dev/setup-vp@v1
+      with:
+        node-version: '24'
+        run-install: false
+
+    - name: Find the pnpm store
+      id: pnpm
+      shell: bash
+      run: echo "store=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
+
+    - name: Save Vite+
+      if: steps.toolchain.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.vite-plus
+        key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+    - name: Cache the pnpm store
+      if: runner.os != 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.pnpm.outputs.store }}
+        key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install dependencies
+      shell: bash
+      run: vp install
