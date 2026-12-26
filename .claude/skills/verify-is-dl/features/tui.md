@@ -4,7 +4,7 @@ The Go terminal interface for search configuration, live logs, saved runs, job i
 
 ## Sub-features
 
-- Navigate SCRAPE, LOGS, and RESULTS with Tab, Shift+Tab, or keys 1 through 3.
+- Navigate SCRAPE, LOGS, and RESULTS with Tab, Shift+Tab, or keys 1 through 3 outside a text field.
 - Edit search inputs, source checkboxes, Unstop opportunity and roles, Y Combinator roles and experience ceiling, Wellfound roles and experience ceiling, and toggles.
 - Start and abort a scrape.
 - Follow the SSE status and log stream.
@@ -22,7 +22,7 @@ T=.agents/skills/verify-is-dl/scripts/tui.sh
 
 $T start
 $T capture "$EV/tui-scrape-before.txt"
-$T key 3
+$T key BTab
 $T capture "$EV/tui-results.txt"
 $T key Enter
 $T capture "$EV/tui-run-detail.txt"
@@ -46,7 +46,7 @@ node "$R" "$IS_DL_VERIFY_API_PORT" >"$EV/relay.port" & relay=$!
 until [ -s "$EV/relay.port" ]; do sleep 0.1; done
 RP=$(cat "$EV/relay.port")
 $T start "http://127.0.0.1:$RP"
-$T key 2
+$T key Tab
 sleep 1
 $T capture "$EV/tui-logs-before-reconnect.txt"
 kill "$relay"; wait "$relay"
@@ -103,7 +103,7 @@ It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui
   done
   tmux capture-pane -p -t start-tui >>"$EV/start-tui-stale.txt"
   ps -o pid=,args= -p "$(lsof -t -iTCP:3000 -sTCP:LISTEN)" >>"$EV/start-tui-stale.txt"
-  tmux send-keys -t start-tui q
+  tmux send-keys -t start-tui C-c
   sleep 3
   lsof -iTCP:3000 -sTCP:LISTEN >>"$EV/start-tui-stale.txt" || echo "port 3000 free" >>"$EV/start-tui-stale.txt"
 )
@@ -111,19 +111,19 @@ It needs port 3000 free, and a session launched first so `apps/tui/bin/is-dl-tui
 
 ### Proof
 
-`start-tui-foreign.txt` shows `Port 3000 is taken by PID <pid>, which is not is-dl serve: python3 -m http.server ...`, `exit 1`, and `python server: 200`. `start-tui-stale.txt` starts with `stale PID <pid>`, then shows the SCRAPE tab, an `is-dl serve` listener with a different PID, and `port 3000 free` after `q`.
+`start-tui-foreign.txt` shows `Port 3000 is taken by PID <pid>, which is not is-dl serve: python3 -m http.server ...`, `exit 1`, and `python server: 200`. `start-tui-stale.txt` starts with `stale PID <pid>`, then shows the SCRAPE tab, an `is-dl serve` listener with a different PID, and `port 3000 free` after Ctrl+C.
 
 ## Gotchas
 
 - `tui.sh send` types literal text. `tui.sh key` sends one tmux key such as `Tab`, `BTab`, `Space`, or `Enter`.
 - The TUI redraws after the key is handled, so a `capture` taken straight after `key` or `send` can still show the previous screen. Wait about a second before a capture that has to show the new one.
 - The TUI talks to `--api`, else `IS_DL_API_URL`, else `http://localhost:3000`. `tui.sh` passes the session's API.
-- Keys `1`, `2` and `3` switch screens and `q` quits even while a text field has focus, so none of them can be typed. A limit can only use the digits 0 and 4 to 9, and an emptied Limit field means 50.
-- Starting a search moves to LOGS automatically. A search started through the API does not, so press `2`.
+- Keys `1`, `2` and `3` switch screens and `q` quits, except while Keywords, Location or Limit has focus, where they are typed. Keywords has focus at start, so use `Tab` and `BTab` to change screens from there. An emptied Limit field means 50.
+- Starting a search moves to LOGS automatically. A search started through the API does not, so press `Tab` on SCRAPE.
 - The TUI retries a dropped log stream every 2 seconds.
 - All four sources start selected. `Wellfound Roles` and `Wellfound Max Experience` exist only while `wellfound` is checked, and a search with no Wellfound role checked shows `select at least one Wellfound role`. `YC Roles`, `YC Max Experience` and the `YC Skip US-only` toggle exist only while `ycombinator` is checked, and a search with no YC role checked shows `select at least one Y Combinator role`.
 - The form is taller than the 40-row pane and scrolls with the focused field, so capture after moving focus to the field you want in the proof.
 - Export writes `results-export.zip` to `$IS_DL_VERIFY_DIR/tui-work/` because that is the TUI working directory.
 - The TUI asks the terminal for clicks and the wheel only, never bare pointer motion, so moving the mouse costs no redraw.
 - Opened runs are cached in a 16-entry LRU, evicted on delete and pruned on list refresh.
-- Key `q` exits the whole app from any screen. Use `b` or `Escape` to leave detail views.
+- Ctrl+C exits the whole app from any screen and field. Use `b` or `Escape` to leave detail views.

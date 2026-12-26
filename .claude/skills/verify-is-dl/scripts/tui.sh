@@ -43,7 +43,7 @@ case "${1:-}" in
     ;;
   stop)
     if tmux has-session -t "$IS_DL_VERIFY_TMUX" 2>/dev/null; then
-      tmux send-keys -t "$IS_DL_VERIFY_TMUX" q
+      tmux send-keys -t "$IS_DL_VERIFY_TMUX" C-c
       for _ in {1..20}; do
         tmux has-session -t "$IS_DL_VERIFY_TMUX" 2>/dev/null || exit 0
         sleep 0.1

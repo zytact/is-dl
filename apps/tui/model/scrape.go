@@ -352,6 +352,10 @@ func (s *ScrapeModel) updateFocus() {
 	s.ensureFocusVisible()
 }
 
+func (s *ScrapeModel) textFieldFocused() bool {
+	return s.focusIndex < len(s.inputs)
+}
+
 func (s *ScrapeModel) startCmd() tea.Cmd {
 	keywords := strings.TrimSpace(s.inputs[scrapeKeywords].Value())
 	if keywords == "" {

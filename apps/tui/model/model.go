@@ -73,19 +73,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.results.SetSize(msg.Width, msg.Height)
 		return m, nil
 	case tea.KeyMsg:
-		if msg.Type == tea.KeyCtrlC || msg.String() == "q" {
+		key := msg.String()
+		typing := m.tab == TabScrape && m.scrape.textFieldFocused()
+		switch {
+		case msg.Type == tea.KeyCtrlC, key == "q" && !typing:
 			return m, tea.Quit
-		}
-		if msg.String() == "tab" {
+		case key == "tab":
 			m.tab = (m.tab + 1) % 3
 			return m, m.refreshResultsIfNeeded()
-		}
-		if msg.String() == "shift+tab" {
+		case key == "shift+tab":
 			m.tab = (m.tab + 2) % 3
 			return m, m.refreshResultsIfNeeded()
-		}
-		if msg.String() == "1" || msg.String() == "2" || msg.String() == "3" {
-			m.tab = Tab(msg.String()[0] - '1')
+		case !typing && (key == "1" || key == "2" || key == "3"):
+			m.tab = Tab(key[0] - '1')
 			return m, m.refreshResultsIfNeeded()
 		}
 	case LogEventsMsg:
@@ -144,7 +144,7 @@ func (m Model) View() string {
 		tabs[2] = ui.TabActive.Render("3: RESULTS")
 	}
 	header := fmt.Sprintf("[ %s ]  [ %s ]  [ %s ]%s%s",
-		tabs[0], tabs[1], tabs[2], strings.Repeat(" ", 6), ui.HelpText.Render("q: quit"))
+		tabs[0], tabs[1], tabs[2], strings.Repeat(" ", 6), ui.HelpText.Render("ctrl+c: quit"))
 
 	var body string
 	switch m.tab {
