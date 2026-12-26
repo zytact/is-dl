@@ -116,7 +116,8 @@ export function classifyUnstopPay(
   const amount = payAmount(detail);
   if (amount) {
     const top = amount.max ?? amount.min ?? 0;
-    const token = amount.period === 'monthly' && top < TOKEN_CEILING_INR;
+    const token =
+      amount.period === 'monthly' && amount.currency === 'INR' && top < TOKEN_CEILING_INR;
     return { kind: token ? 'token' : 'paid', evidence: describeAmount(amount), amount };
   }
 
