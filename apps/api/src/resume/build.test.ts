@@ -16,7 +16,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 function fakeTectonic(_command: string, args: string[]) {
   const base = args.at(-1)!.replace(/\.tex$/, '');
-  const broken = [`${base}.tex`, `${base}.aux`].some(
+  const broken = [`${base}.tex`, `${base}.aux`, `${base}.out`].some(
     (file) => existsSync(file) && readFileSync(file, 'utf-8').includes('BROKEN'),
   );
   writeFileSync(
@@ -33,10 +33,10 @@ function fakeTectonic(_command: string, args: string[]) {
 }
 
 describe('compile', () => {
-  test('builds past an .aux file the last build left unreadable', async () => {
+  test.each(['aux', 'out'])('builds past a broken .%s from the last build', async (extension) => {
     tectonic.spawn.mockImplementation(fakeTectonic);
     const dir = await mkdtemp(join(tmpdir(), 'is-dl-compile-'));
-    await writeFile(join(dir, 'ai.aux'), 'BROKEN');
+    await writeFile(join(dir, `ai.${extension}`), 'BROKEN');
 
     await expect(compile('fine', dir, 'ai')).resolves.toMatchObject({ pages: 1 });
   });

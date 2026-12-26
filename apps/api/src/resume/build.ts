@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliError } from '../errors.ts';
 import { ensureDir } from '../fs.ts';
@@ -118,17 +118,25 @@ async function runTectonic(texPath: string, outDir: string) {
   }
 }
 
+async function intermediateFiles(dir: string, name: string): Promise<string[]> {
+  const inputAndOutputs = [`${name}.tex`, `${name}.log`, `${name}.pdf`];
+  return (await readdir(dir))
+    .filter((file) => file.startsWith(`${name}.`) && !inputAndOutputs.includes(file))
+    .map((file) => join(dir, file));
+}
+
 /** Compiles one .tex file and returns the parsed page count from the LaTeX log. */
 export async function compile(tex: string, outDir: string, name: string): Promise<TectonicResult> {
   await ensureDir(outDir);
   const texPath = join(outDir, `${name}.tex`);
   await writeFile(texPath, tex, 'utf-8');
 
-  const auxPath = join(outDir, `${name}.aux`);
-  const hadAuxFromLastBuild = existsSync(auxPath);
+  const reusesLastBuild = (await intermediateFiles(outDir, name)).length > 0;
   let result = await runTectonic(texPath, outDir);
-  if (result.code !== 0 && hadAuxFromLastBuild) {
-    await rm(auxPath, { force: true });
+  if (result.code !== 0 && reusesLastBuild) {
+    await Promise.all(
+      (await intermediateFiles(outDir, name)).map((file) => rm(file, { force: true })),
+    );
     result = await runTectonic(texPath, outDir);
   }
 
