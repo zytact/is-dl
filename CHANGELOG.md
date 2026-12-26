@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.5](https://github.com/zytact/is-dl/compare/v0.3.4...v0.3.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **doctor:** exit 4 for a missing pdftotext or an old Node version ([#124](https://github.com/zytact/is-dl/issues/124)) ([34fdc43](https://github.com/zytact/is-dl/commit/34fdc43e5b9e8bce9ce50c74aa10d11501a588c2))
+* **pay:** find the stipend when another amount comes first ([#123](https://github.com/zytact/is-dl/issues/123)) ([ca724bc](https://github.com/zytact/is-dl/commit/ca724bc52b8b907d3ee56e86f2a991574463c951))
+* **tui:** keep export, delete and load results when you switch screens ([#121](https://github.com/zytact/is-dl/issues/121)) ([2526e8f](https://github.com/zytact/is-dl/commit/2526e8f13b06c05c07629edaed068b7af1486dee))
+* **tui:** type q, 1, 2 and 3 into text fields instead of quitting ([#120](https://github.com/zytact/is-dl/issues/120)) ([f6e4de2](https://github.com/zytact/is-dl/commit/f6e4de22d8f4b10e84728b3a45b757ca887ae1de))
+* **unstop:** keep jobs paid in dollars, euros or pounds when skipping unpaid ones ([#122](https://github.com/zytact/is-dl/issues/122)) ([a28ad51](https://github.com/zytact/is-dl/commit/a28ad5163fe0ccf4d0eba67fdd2a0c42394a6c51))
+
+
+### Performance Improvements
+
+* **resume:** rebuild an edited resume 40% faster with one TeX pass ([#130](https://github.com/zytact/is-dl/issues/130)) ([f5de8a5](https://github.com/zytact/is-dl/commit/f5de8a57371cdf37af553659507e25cf82108f8f))
+* **web:** ship the fonts so the page doesn't wait on Google ([#129](https://github.com/zytact/is-dl/issues/129)) ([fdb3bf9](https://github.com/zytact/is-dl/commit/fdb3bf9a9ab709459096029f95cdc658c918c600))
+
 ## [0.3.4](https://github.com/zytact/is-dl/compare/v0.3.3...v0.3.4) (2026-12-15)
 
 
