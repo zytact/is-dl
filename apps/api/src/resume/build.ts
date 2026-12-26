@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { CliError } from '../errors.ts';
 import { ensureDir } from '../fs.ts';
 import { plainInline } from './inline.ts';
@@ -105,22 +105,40 @@ function tectonicMissing(): CliError {
   );
 }
 
+async function runTectonic(texPath: string, outDir: string) {
+  try {
+    return await run(
+      'tectonic',
+      ['--keep-logs', '--keep-intermediates', '--outdir', outDir, '--chatter', 'minimal', texPath],
+      dirname(texPath),
+    );
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw tectonicMissing();
+    throw err;
+  }
+}
+
 /** Compiles one .tex file and returns the parsed page count from the LaTeX log. */
 export async function compile(tex: string, outDir: string, name: string): Promise<TectonicResult> {
   await ensureDir(outDir);
   const texPath = join(outDir, `${name}.tex`);
   await writeFile(texPath, tex, 'utf-8');
 
+  const auxPath = join(outDir, `${name}.aux`);
+  const scratchDir = await mkdtemp(join(outDir, `${name}-`));
   let result: { code: number; stderr: string };
   try {
-    result = await run(
-      'tectonic',
-      ['--keep-logs', '--outdir', outDir, '--chatter', 'minimal', texPath],
-      outDir,
-    );
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw tectonicMissing();
-    throw err;
+    result = await runTectonic(texPath, scratchDir);
+    if (result.code !== 0 && existsSync(auxPath)) {
+      await rm(auxPath, { force: true });
+      result = await runTectonic(texPath, scratchDir);
+    }
+    for (const extension of result.code === 0 ? ['log', 'pdf', 'aux'] : ['log']) {
+      const produced = join(scratchDir, `${name}.${extension}`);
+      if (existsSync(produced)) await rename(produced, join(outDir, `${name}.${extension}`));
+    }
+  } finally {
+    await rm(scratchDir, { recursive: true, force: true });
   }
 
   const logPath = join(outDir, `${name}.log`);
