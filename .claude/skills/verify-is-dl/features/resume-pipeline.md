@@ -37,6 +37,6 @@ Initialization creates `preamble.tex`, `resume.yaml`, and `variants.yaml` inside
 - The pipeline selects existing prose. It never writes or rewrites resume sentences.
 - Invalid inline markup fails while loading YAML.
 - A `{` or `}` in a contact `url`, `rightUrl` or `[text](url)` is percent-encoded as `%7B` and `%7D`. To prove it, set a contact `url` to `"https://example.com/a}b{c"`, build, and the PDF's link points at `https://example.com/a%7Db%7Bc`. Links sit in compressed object streams, so inflate each stream with zlib before searching for `/URI`. Unescaped, the brace closed the `\href` and the rest of the URL was typeset as text.
-- A build keeps its `.aux` and any other intermediate file in `<variant>/.build/`, so repeating it takes one TeX pass instead of two. To prove a bad one can't block a build, write junk into the `.aux` and build again. The build passes.
+- A good build leaves its `.aux` in `<variant>/.build/`, so repeating it takes one TeX pass instead of two. No other intermediate file carries over. To prove a bad `.aux` can't block a build, write junk into it and build again. The build passes.
 - The `.tex`, `.log`, `.aux` and overflow probes land in `<variant>/.build/`. Preserve them when diagnosing a failure. Overflow detection uses binary search across `1..sections-1`, and `resume build --all` compiles up to 4 variants concurrently and reports every failing variant together.
 - A build that fails a gate never replaces `<variant>/resume.pdf`, so compare its hash before and after to prove the last good PDF survived.

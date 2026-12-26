@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, test, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 import { compile, firstOverflowIndex, parsePageCount } from './build.ts';
 
 const tectonic = vi.hoisted(() => ({ spawn: vi.fn() }));
@@ -15,15 +15,18 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }));
 
 function fakeTectonic(_command: string, args: string[]) {
-  const base = args.at(-1)!.replace(/\.tex$/, '');
-  const broken = [`${base}.tex`, `${base}.aux`, `${base}.out`].some(
+  const input = args.at(-1)!.replace(/\.tex$/, '');
+  const output = join(args[args.indexOf('--outdir') + 1]!, basename(input));
+  const broken = [`${input}.tex`, `${input}.aux`].some(
     (file) => existsSync(file) && readFileSync(file, 'utf-8').includes('BROKEN'),
   );
   writeFileSync(
-    `${base}.log`,
+    `${output}.log`,
     broken ? '! Undefined control sequence.' : 'Output written on resume.pdf (1 page, 9 bytes).',
   );
-  if (!broken) writeFileSync(`${base}.aux`, 'references');
+  writeFileSync(`${output}.aux`, broken ? 'BROKEN' : 'references');
+  writeFileSync(`${output}.out`, 'bookmarks');
+  if (!broken) writeFileSync(`${output}.pdf`, 'pdf');
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
@@ -33,20 +36,33 @@ function fakeTectonic(_command: string, args: string[]) {
 }
 
 describe('compile', () => {
-  test.each(['aux', 'out'])('builds past a broken .%s from the last build', async (extension) => {
+  const tempDir = () => mkdtemp(join(tmpdir(), 'is-dl-compile-'));
+
+  beforeEach(() => {
     tectonic.spawn.mockImplementation(fakeTectonic);
-    const dir = await mkdtemp(join(tmpdir(), 'is-dl-compile-'));
-    await writeFile(join(dir, `ai.${extension}`), 'BROKEN');
+  });
+
+  test('carries only the .aux over to the next build', async () => {
+    const dir = await tempDir();
+
+    await compile('fine', dir, 'ai');
+
+    expect((await readdir(dir)).sort()).toEqual(['ai.aux', 'ai.log', 'ai.pdf', 'ai.tex']);
+  });
+
+  test('builds past a broken .aux from an earlier build', async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, 'ai.aux'), 'BROKEN');
 
     await expect(compile('fine', dir, 'ai')).resolves.toMatchObject({ pages: 1 });
   });
 
-  test('reports a TeX error that a clean build has too', async () => {
-    tectonic.spawn.mockImplementation(fakeTectonic);
-    const dir = await mkdtemp(join(tmpdir(), 'is-dl-compile-'));
+  test('reports a TeX error and drops the .aux', async () => {
+    const dir = await tempDir();
     await compile('fine', dir, 'ai');
 
     await expect(compile('BROKEN', dir, 'ai')).rejects.toThrow('Undefined control sequence');
+    expect(existsSync(join(dir, 'ai.aux'))).toBe(false);
   });
 });
 
