@@ -83,10 +83,6 @@
     box-shadow: 4px 4px 0px var(--color-brand-cyan);
   }
 
-  .brutal-shadow-ok {
-    box-shadow: 4px 4px 0px var(--color-brand-ok);
-  }
-
   .brutal-border {
     @apply border border-brand-border;
   }

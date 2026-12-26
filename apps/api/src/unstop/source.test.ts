@@ -32,22 +32,18 @@ const query: SearchQuery = {
   blocked: { has: () => false },
 };
 
-/** Fake timers so the polite delay between pages does not stall the test. */
 async function run(
   overrides: Partial<SearchQuery> = {},
 ): Promise<{ jobs: JobListing[]; logs: string[] }> {
   const logs: string[] = [];
-  vi.useFakeTimers();
-  const pending = unstopSource({ opportunity: 'jobs' }).run(
+  const jobs = await unstopSource({ opportunity: 'jobs' }).run(
     { ...query, ...overrides },
     { onLog: (msg) => logs.push(msg) },
   );
-  await vi.advanceTimersByTimeAsync(20000);
-  return { jobs: await pending, logs };
+  return { jobs, logs };
 }
 
 afterEach(() => {
-  vi.useRealTimers();
   fetchPage.mockReset();
 });
 
@@ -170,7 +166,6 @@ describe('unstop paging properties', () => {
         known: { has: (_source, jobId) => known.includes(Number(jobId)) },
         blocked: { has: (company) => company === 'Mill' },
       });
-      vi.useRealTimers();
 
       expect(jobs.map((job) => Number(job.jobId))).toEqual(kept);
       expect(fetchPage).toHaveBeenCalledTimes(pagesRead);

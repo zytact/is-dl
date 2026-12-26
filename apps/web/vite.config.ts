@@ -6,7 +6,6 @@ import { defineConfig } from 'vite-plus';
 // so the API's address is chosen when the server starts, not baked into the build.
 const api = process.env.IS_DL_API_URL ?? 'http://localhost:3000';
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {

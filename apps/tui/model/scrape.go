@@ -243,7 +243,7 @@ func (s *ScrapeModel) visibleFields() []int {
 	return append(fields, scrapeStartButton)
 }
 
-func (s *ScrapeModel) moveFocus(delta int, wrap bool) {
+func (s *ScrapeModel) moveFocus(delta int) {
 	fields := s.visibleFields()
 	current := 0
 	for i, field := range fields {
@@ -252,9 +252,7 @@ func (s *ScrapeModel) moveFocus(delta int, wrap bool) {
 		}
 	}
 	next := current + delta
-	if wrap {
-		next = (next + len(fields)) % len(fields)
-	} else if next < 0 || next >= len(fields) {
+	if next < 0 || next >= len(fields) {
 		return
 	}
 	s.focusIndex = fields[next]
@@ -267,19 +265,13 @@ func (s *ScrapeModel) Update(msg tea.Msg) (*ScrapeModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
-		case "tab":
-			s.moveFocus(1, true)
-			return s, nil
-		case "shift+tab":
-			s.moveFocus(-1, true)
-			return s, nil
 		case "up":
 			if group := s.groups[s.focusIndex]; group != nil && group.cursor > 0 {
 				group.cursor--
 				s.ensureFocusVisible()
 				return s, nil
 			}
-			s.moveFocus(-1, false)
+			s.moveFocus(-1)
 			return s, nil
 		case "down":
 			if group := s.groups[s.focusIndex]; group != nil && group.cursor < len(group.options)-1 {
@@ -287,7 +279,7 @@ func (s *ScrapeModel) Update(msg tea.Msg) (*ScrapeModel, tea.Cmd) {
 				s.ensureFocusVisible()
 				return s, nil
 			}
-			s.moveFocus(1, false)
+			s.moveFocus(1)
 			return s, nil
 		case "pgup", "pgdown":
 			var cmd tea.Cmd

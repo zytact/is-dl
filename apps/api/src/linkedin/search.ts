@@ -253,7 +253,6 @@ export async function goToNextPage(page: Page, ctx: ScrapeContext): Promise<bool
       return false;
     }
 
-    // Check if button is disabled
     const isDisabled = await nextButton.getAttribute('disabled', {
       timeout: READ_TIMEOUT_MS,
     });
@@ -268,7 +267,6 @@ export async function goToNextPage(page: Page, ctx: ScrapeContext): Promise<bool
     // page from the one still on screen.
     const firstCard = await firstCardId(page);
 
-    // Click the button
     await nextButton.click();
 
     await waitForNewResults(page, firstCard, ctx);

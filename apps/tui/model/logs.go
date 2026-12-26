@@ -22,8 +22,6 @@ type scrapeStatus struct {
 }
 
 type LogsModel struct {
-	width        int
-	height       int
 	viewport     viewport.Model
 	status       *scrapeStatus
 	lastKeywords string
@@ -40,8 +38,6 @@ func NewLogs(status *scrapeStatus) *LogsModel {
 }
 
 func (l *LogsModel) SetSize(width, height int) {
-	l.width = width
-	l.height = height
 	l.viewport.Width = max(0, width-4)
 	l.viewport.Height = max(0, height-8)
 }
