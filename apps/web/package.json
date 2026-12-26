@@ -10,6 +10,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "@fontsource/rajdhani": "^5.2.7",
     "@tailwindcss/vite": "^4.2.0",
     "@tanstack/react-router": "^1.162.4",
     "lucide-react": "^0.575.0",

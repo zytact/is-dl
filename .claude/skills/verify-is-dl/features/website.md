@@ -42,6 +42,7 @@ The before-and-after screenshots show the real clicks and resulting screens. The
 - The Y Combinator panel and the `YC_SKIP_US_ONLY` flag exist only while `Y Combinator` is pressed. With no role pressed the panel says `PICK AT LEAST ONE ROLE` and `INITIATE_SEQUENCE` is disabled.
 - The Wellfound panel exists only while `Wellfound` is pressed, and with no role pressed it says `PICK AT LEAST ONE ROLE` and `INITIATE_SEQUENCE` is disabled.
 - `APPLY_LINK` opens Y Combinator's sign-in. Capture it, never follow it.
+- The fonts ship with the website, so a page load makes no request outside its own origin. Any other host in the network log is a regression.
 - The website calls `/api` on its own origin. Vite dev and preview forward it to `IS_DL_API_URL`, else `http://localhost:3000`.
 - Search completion is asynchronous. Waiting only for the POST response proves nothing about the result.
 - Result rows fade in over 0.15s with a 0.02s stagger capped at ten rows, so the whole list settles within half a second however many runs there are. Switching between the list and inspector or between jobs is immediate with no blocking exit transition, and opened runs are cached in an in-memory 16-entry LRU pruned on list refresh and delete.
