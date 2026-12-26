@@ -141,7 +141,7 @@ LinkedIn browser:
   in a new tab of its signed-in profile, and closes only that tab. Then no
   session file is read or written, and "is-dl login" is not used. A search
   that lands on LinkedIn's signed-out page exits 3, and so does "is-dl doctor"
-  when LinkedIn's login cookie is gone.
+  when LinkedIn's login cookie is the only thing missing.
 
 Y Combinator:
   Each role in --ycombinator-roles is one page of the Y Combinator job board,

@@ -122,7 +122,7 @@ vp run cli search --keywords "software engineer intern" --location "United State
 
 Run `is-dl login` once, at a terminal. It opens a browser window; log in to LinkedIn and press Enter. The session is stored outside the repo (`~/.local/state/is-dl/storageState.json` on Linux, `~/Library/Application Support/is-dl` on macOS, `%LOCALAPPDATA%\\is-dl\\State` on Windows) with `0600` permissions where the OS supports them.
 
-Every other command refuses to prompt. Without a session they exit `3` immediately instead of blocking on stdin. So does a search that lands on LinkedIn's signed-out page, and `is-dl doctor` once LinkedIn's login cookie is gone. LinkedIn deletes that cookie when it revokes a session, so run `is-dl login` again then.
+Every other command refuses to prompt. Without a session they exit `3` immediately instead of blocking on stdin. So does a search that lands on LinkedIn's signed-out page, and `is-dl doctor` when LinkedIn's login cookie is the only thing missing. LinkedIn deletes that cookie when it revokes a session, so run `is-dl login` again then.
 
 ### Using a browser you already run
 
