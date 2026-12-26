@@ -184,13 +184,19 @@ async function shrink<T>(
 export async function forAll<T>(
   arbitrary: Arbitrary<T>,
   property: (value: T) => void | Promise<void>,
-  { runs = 100 }: { runs?: number } = {},
+  { runs = 100, concurrency = 1 }: { runs?: number; concurrency?: number } = {},
 ): Promise<void> {
   const random = mulberry32(SEED);
-  for (let run = 1; run <= runs; run++) {
-    const tree = arbitrary(random);
-    const outcome = await attempt(property, tree.value);
-    if (!outcome.failed) continue;
+  for (let done = 0; done < runs; done += concurrency) {
+    const batch = await Promise.all(
+      Array.from({ length: Math.min(concurrency, runs - done) }, async (_, i) => {
+        const tree = arbitrary(random);
+        return { run: done + i + 1, tree, outcome: await attempt(property, tree.value) };
+      }),
+    );
+    const failure = batch.find(({ outcome }) => outcome.failed);
+    if (!failure?.outcome.failed) continue;
+    const { run, tree, outcome } = failure;
     const shrunk = await shrink(tree, outcome.error, property);
     const reason = shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
     throw new Error(
