@@ -77,6 +77,6 @@ export default defineConfig({
   },
   test: {
     include: ['apps/**/*.test.ts'],
-    maxWorkers: 4,
+    maxWorkers: process.platform === 'win32' ? 2 : 4,
   },
 });

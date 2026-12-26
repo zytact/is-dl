@@ -117,7 +117,7 @@ async function startScratch(onTestFinished: TestContext['onTestFinished']) {
   return scratchInstall(root, `http://127.0.0.1:${address.port}`);
 }
 
-describe.concurrent(INSTALLER.name, { timeout: 60_000 }, () => {
+describe(INSTALLER.name, { timeout: 60_000 }, () => {
   it('links the CLI through the current version and installs Chromium', async ({
     onTestFinished,
   }) => {
