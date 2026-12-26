@@ -24,8 +24,10 @@ function fakeTectonic(_command: string, args: string[]) {
     `${output}.log`,
     broken ? '! Undefined control sequence.' : 'Output written on resume.pdf (1 page, 9 bytes).',
   );
-  writeFileSync(`${output}.aux`, broken ? 'BROKEN' : 'references');
-  writeFileSync(`${output}.out`, 'bookmarks');
+  if (args.includes('--keep-intermediates')) {
+    writeFileSync(`${output}.aux`, broken ? 'BROKEN' : 'references');
+    writeFileSync(`${output}.out`, 'bookmarks');
+  }
   if (!broken) writeFileSync(`${output}.pdf`, 'pdf');
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
