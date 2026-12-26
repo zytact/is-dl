@@ -1,5 +1,54 @@
-import { describe, expect, test } from 'vite-plus/test';
-import { firstOverflowIndex, parsePageCount } from './build.ts';
+import { EventEmitter } from 'node:events';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, expect, test, vi } from 'vite-plus/test';
+import { compile, firstOverflowIndex, parsePageCount } from './build.ts';
+
+const tectonic = vi.hoisted(() => ({ spawn: vi.fn() }));
+
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: tectonic.spawn,
+}));
+
+function fakeTectonic(_command: string, args: string[]) {
+  const base = args.at(-1)!.replace(/\.tex$/, '');
+  const broken = [`${base}.tex`, `${base}.aux`].some(
+    (file) => existsSync(file) && readFileSync(file, 'utf-8').includes('BROKEN'),
+  );
+  writeFileSync(
+    `${base}.log`,
+    broken ? '! Undefined control sequence.' : 'Output written on resume.pdf (1 page, 9 bytes).',
+  );
+  if (!broken) writeFileSync(`${base}.aux`, 'references');
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+  setImmediate(() => child.emit('close', broken ? 1 : 0));
+  return child;
+}
+
+describe('compile', () => {
+  test('builds past an .aux file the last build left unreadable', async () => {
+    tectonic.spawn.mockImplementation(fakeTectonic);
+    const dir = await mkdtemp(join(tmpdir(), 'is-dl-compile-'));
+    await writeFile(join(dir, 'ai.aux'), 'BROKEN');
+
+    await expect(compile('fine', dir, 'ai')).resolves.toMatchObject({ pages: 1 });
+  });
+
+  test('reports a TeX error that a clean build has too', async () => {
+    tectonic.spawn.mockImplementation(fakeTectonic);
+    const dir = await mkdtemp(join(tmpdir(), 'is-dl-compile-'));
+    await compile('fine', dir, 'ai');
+
+    await expect(compile('BROKEN', dir, 'ai')).rejects.toThrow('Undefined control sequence');
+  });
+});
 
 describe('page count gate', () => {
   test('reads a one page build', () => {

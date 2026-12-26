@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliError } from '../errors.ts';
 import { ensureDir } from '../fs.ts';
@@ -105,22 +105,31 @@ function tectonicMissing(): CliError {
   );
 }
 
+async function runTectonic(texPath: string, outDir: string) {
+  try {
+    return await run(
+      'tectonic',
+      ['--keep-logs', '--keep-intermediates', '--outdir', outDir, '--chatter', 'minimal', texPath],
+      outDir,
+    );
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw tectonicMissing();
+    throw err;
+  }
+}
+
 /** Compiles one .tex file and returns the parsed page count from the LaTeX log. */
 export async function compile(tex: string, outDir: string, name: string): Promise<TectonicResult> {
   await ensureDir(outDir);
   const texPath = join(outDir, `${name}.tex`);
   await writeFile(texPath, tex, 'utf-8');
 
-  let result: { code: number; stderr: string };
-  try {
-    result = await run(
-      'tectonic',
-      ['--keep-logs', '--outdir', outDir, '--chatter', 'minimal', texPath],
-      outDir,
-    );
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw tectonicMissing();
-    throw err;
+  const auxPath = join(outDir, `${name}.aux`);
+  const hadAuxFromLastBuild = existsSync(auxPath);
+  let result = await runTectonic(texPath, outDir);
+  if (result.code !== 0 && hadAuxFromLastBuild) {
+    await rm(auxPath, { force: true });
+    result = await runTectonic(texPath, outDir);
   }
 
   const logPath = join(outDir, `${name}.log`);
